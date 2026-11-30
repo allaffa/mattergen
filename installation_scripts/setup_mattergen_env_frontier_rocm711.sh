@@ -20,7 +20,7 @@ Options:
   -h, --help           Show this help message.
 
 The default environment is:
-  /lustre/orion/lrn070/proj-shared/$USER/envs/mattergen-rocm711
+  /lustre/orion/lrn110/proj-shared/$USER/envs/mattergen-rocm711
 
 MATTERGEN_ENV_PATH may also set the environment path.
 MATTERGEN_ENV_ARCHIVE may set the archive path. By default it is ENV_PATH.tar.gz.
@@ -29,7 +29,7 @@ EOF
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-ENV_PATH="${MATTERGEN_ENV_PATH:-/lustre/orion/lrn070/proj-shared/${USER}/envs/mattergen-rocm711}"
+ENV_PATH="${MATTERGEN_ENV_PATH:-/lustre/orion/lrn110/proj-shared/${USER}/envs/mattergen-rocm711}"
 ARCHIVE_PATH="${MATTERGEN_ENV_ARCHIVE:-}"
 RECREATE=0
 
@@ -191,6 +191,8 @@ python -m pip install \
 # training always imports the user's current checkout after staging.
 python -m pip install --no-deps "${REPO_ROOT}"
 
+python -m pip install py-spy
+
 export REPO_ROOT
 export PYTHONPATH="${REPO_ROOT}"
 python - <<'PY'
@@ -324,10 +326,12 @@ PY
 
 echo "Installing conda-pack and writing relocatable environment archive"
 mkdir -p "$(dirname "${ARCHIVE_PATH}")"
+# pip upgrades itself over the conda-managed pip; its stale conda records are harmless.
 conda pack \
     --format tar.gz \
     --n-threads -1 \
     --force \
+    --ignore-missing-files \
     --prefix "${ENV_PATH}" \
     --output "${ARCHIVE_PATH}"
 [[ -s "${ARCHIVE_PATH}" ]] || die "conda-pack did not create ${ARCHIVE_PATH}"

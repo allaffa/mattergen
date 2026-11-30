@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import socket
+import time
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +44,27 @@ class _NonFiniteGradientHookState:
         self.sample_ids: list[int] = []
         self.structure_ids: list[str] = []
         self.logged = False
+        self.pending: list[tuple[int, torch.Tensor]] = []
+
+    def flush(self) -> None:
+        pending, self.pending = self.pending, []
+        if self.logged:
+            return
+        for bucket_index, finite in pending:
+            if not bool(finite.item()):
+                logger.error(
+                    "%s non-finite local gradient before all-reduce epoch=%s step=%s "
+                    "global_step=%s bucket=%s sample_ids=%s structure_ids=%s",
+                    _rank_prefix(self.rank),
+                    self.epoch,
+                    self.step,
+                    self.global_step,
+                    bucket_index,
+                    self.sample_ids,
+                    self.structure_ids,
+                )
+                self.logged = True
+                return
 
     def set_batch(self, batch: Any, *, epoch: int, step: int, global_step: int) -> None:
         self.epoch = epoch
@@ -62,19 +85,9 @@ def _nonfinite_logging_allreduce_hook(
     state: _NonFiniteGradientHookState,
     bucket: dist.GradBucket,
 ) -> torch.futures.Future[torch.Tensor]:
-    if not state.logged and not torch.isfinite(bucket.buffer()).all().item():
-        logger.error(
-            "%s non-finite local gradient before all-reduce epoch=%s step=%s "
-            "global_step=%s bucket=%s sample_ids=%s structure_ids=%s",
-            _rank_prefix(state.rank),
-            state.epoch,
-            state.step,
-            state.global_step,
-            bucket.index(),
-            state.sample_ids,
-            state.structure_ids,
-        )
-        state.logged = True
+    # Host sync inside the comm hook crashes on XPU (urEventWait); check is resolved in flush().
+    if not state.logged:
+        state.pending.append((bucket.index(), torch.isfinite(bucket.buffer()).all()))
     return default_hooks.allreduce_hook(state.process_group, bucket)
 
 
@@ -162,6 +175,8 @@ def _ddp_all_gather_preflight(
     dist.all_gather_into_tensor(gathered_ranks, local_rank)
     if device.type == "cuda":
         torch.cuda.synchronize(device)
+    elif device.type == "xpu":
+        torch.xpu.synchronize(device)
 
     expected = torch.arange(world_size, dtype=torch.int64, device=device)
     if not torch.equal(gathered_ranks, expected):
@@ -199,6 +214,85 @@ def _mean_reduce(value: torch.Tensor, distributed: bool) -> torch.Tensor:
         dist.all_reduce(value, op=dist.ReduceOp.SUM)
         value = value / dist.get_world_size()
     return value
+
+
+def _mean_reduce_loss_and_metrics(
+    loss: torch.Tensor, metrics: dict, distributed: bool
+) -> tuple[torch.Tensor, dict]:
+    # Single-element all-reduces are unreliable on XCCL; reduce loss with the metrics in one tensor.
+    keys = tuple(metrics)
+    packed = torch.stack([loss.detach().float()] + [metrics[k].detach().float() for k in keys])
+    reduced = _mean_reduce(packed, distributed)
+    return reduced[0], dict(zip(keys, reduced[1:]))
+
+
+def _device_synchronize(device: torch.device) -> None:
+    if device.type == "xpu":
+        torch.xpu.synchronize(device)
+    elif device.type == "cuda":
+        torch.cuda.synchronize(device)
+
+
+def _device_reserved_gb(device: torch.device) -> float:
+    if device.type == "xpu":
+        return torch.xpu.memory_reserved(device) / 2**30
+    if device.type == "cuda":
+        return torch.cuda.memory_reserved(device) / 2**30
+    return 0.0
+
+
+_STEP_TIMING_FIELDS = ("data", "forward", "backward_opt", "num_nodes", "reserved_gb")
+
+
+def _log_step_timing(
+    local: list[float], device: torch.device, distributed: bool, rank: int, epoch: int, step: int
+) -> None:
+    values = torch.tensor(local, dtype=torch.float32, device=device)
+    if distributed:
+        gathered = [torch.empty_like(values) for _ in range(dist.get_world_size())]
+        dist.all_gather(gathered, values)
+        table = torch.stack(gathered).cpu()
+    else:
+        table = values.cpu().unsqueeze(0)
+    median = table.median(dim=0).values
+    fwd = _STEP_TIMING_FIELDS.index("forward")
+    if _is_rank_zero(rank):
+        slowest = int(table[:, fwd].argmax())
+        logger.info(
+            "step_timing epoch=%s step=%s median %s | max %s | slowest_forward_rank=%s %s",
+            epoch,
+            step,
+            " ".join(f"{k}={v:.3f}" for k, v in zip(_STEP_TIMING_FIELDS, median.tolist())),
+            " ".join(f"{k}={v:.3f}" for k, v in zip(_STEP_TIMING_FIELDS, table.max(dim=0).values.tolist())),
+            slowest,
+            " ".join(f"{k}={v:.3f}" for k, v in zip(_STEP_TIMING_FIELDS, table[slowest].tolist())),
+        )
+    # Backward includes the gradient all-reduce, so only forward isolates a straggler's own compute.
+    if local[fwd] > 1.5 * float(median[fwd]) + 0.5:
+        logger.warning(
+            "%s straggler host=%s ZE_AFFINITY_MASK=%s epoch=%s step=%s %s",
+            _rank_prefix(rank),
+            socket.gethostname(),
+            os.environ.get("ZE_AFFINITY_MASK", ""),
+            epoch,
+            step,
+            " ".join(f"{k}={v:.3f}" for k, v in zip(_STEP_TIMING_FIELDS, local)),
+        )
+
+
+def _format_cond_metrics(metrics: dict) -> str:
+    parts = []
+    for key in sorted(metrics):
+        if not (key.startswith("cond/") and key.endswith("/loss_sum_on")):
+            continue
+        field = key[len("cond/") : -len("/loss_sum_on")]
+        values = []
+        for state in ("on", "off"):
+            n = float(metrics[f"cond/{field}/n_{state}"])
+            s = float(metrics[f"cond/{field}/loss_sum_{state}"])
+            values.append(s / n if n > 0 else float("nan"))
+        parts.append(f"{field}: cond={values[0]:.4f} uncond={values[1]:.4f} gap={values[1] - values[0]:+.4f}")
+    return " | ".join(parts)
 
 
 def _assert_equal_loader_lengths(loader: Any, device: torch.device, distributed: bool) -> None:
@@ -441,6 +535,7 @@ def _load_checkpoint(
     model_module: DiffusionModelModule[BatchedData],
     optimizer: torch.optim.Optimizer,
     scheduler_cfgs: list[dict[str, Any]],
+    restore_scheduler_states: bool = True,
 ) -> tuple[int, int, int, float | None]:
     checkpoint = torch.load(ckpt_path, map_location="cpu")
     model_module.load_state_dict(checkpoint["state_dict"], strict=True)
@@ -449,7 +544,8 @@ def _load_checkpoint(
     if optimizer_states:
         optimizer.load_state_dict(optimizer_states[0])
 
-    scheduler_states = checkpoint.get("scheduler_states", [])
+    # Skipping lets a resumed run adopt a changed scheduler config; the LR still comes from the optimizer state.
+    scheduler_states = checkpoint.get("scheduler_states", []) if restore_scheduler_states else []
     for scheduler_cfg, scheduler_state in zip(scheduler_cfgs, scheduler_states):
         scheduler_cfg["scheduler"].load_state_dict(scheduler_state)
 
@@ -690,20 +786,25 @@ def fit(
     start_epoch = 0
     resume_batch_idx = 0
     global_step = 0
+    restore_scheduler_states = bool(native_cfg.get("restore_scheduler_states", True))
     if ckpt_path is not None:
         start_epoch, resume_batch_idx, global_step, loaded_best = _load_checkpoint(
             ckpt_path,
             model_module=model_module,
             optimizer=optimizer,
             scheduler_cfgs=scheduler_cfgs,
+            restore_scheduler_states=restore_scheduler_states,
         )
         if loaded_best is not None:
             best_val = float(loaded_best)
         if _is_rank_zero(rank):
-            logger.info("Resumed native training from %s at epoch=%s batch=%s global_step=%s", 
-                        ckpt_path, start_epoch, resume_batch_idx, global_step,)
+            logger.info("Resumed native training from %s at epoch=%s batch=%s global_step=%s "
+                        "lr=%s restore_scheduler_states=%s",
+                        ckpt_path, start_epoch, resume_batch_idx, global_step,
+                        optimizer.param_groups[0]["lr"], restore_scheduler_states)
 
     best_k: list[tuple[float, Path]] = []
+    step_timing_every = int(native_cfg.get("step_timing_every_n_steps", 0))
 
     for epoch in range(start_epoch, max_epochs):
         if epoch == start_epoch:
@@ -714,10 +815,13 @@ def fit(
         model.train()
         train_loss_sum = 0.0
         train_steps = 0
+        step_end = time.perf_counter()
         for step_idx, batch in enumerate(train_loader):
             # Makes sure we skip to right batch when starting from checkpoint
             if epoch == start_epoch and step_idx < resume_batch_idx:
                 continue
+
+            timed = step_timing_every > 0 and step_idx % step_timing_every == 0
 
             if step_idx == 0:
                 trace_rank("first_train_batch_loaded")
@@ -729,6 +833,9 @@ def fit(
                     global_step=global_step,
                 )
             batch = _to_device(batch, device)
+            if timed:
+                _device_synchronize(device)
+                t_data = time.perf_counter()
             if step_idx == 0:
                 trace_rank("first_train_batch_on_device")
             optimizer.zero_grad(set_to_none=True)
@@ -737,6 +844,9 @@ def fit(
                 trace_rank("before_first_forward")
             with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
                 loss, _metrics = model(batch)
+            if timed:
+                _device_synchronize(device)
+                t_fwd = time.perf_counter()
             if step_idx == 0:
                 trace_rank("after_first_forward")
 
@@ -758,6 +868,8 @@ def fit(
 
             if scaler.is_enabled():
                 scaler.scale(loss).backward()
+                if nonfinite_hook_state is not None:
+                    nonfinite_hook_state.flush()
                 scaler.unscale_(optimizer)
 
                 if debug_ddp and step_idx < debug_steps:
@@ -781,6 +893,8 @@ def fit(
                 if step_idx == 0:
                     trace_rank("before_first_backward")
                 loss.backward()
+                if nonfinite_hook_state is not None:
+                    nonfinite_hook_state.flush()
                 if step_idx == 0:
                     trace_rank("after_first_backward")
 
@@ -802,6 +916,23 @@ def fit(
                 optimizer.step()
             if step_idx == 0:
                 trace_rank("after_first_optimizer_step")
+            if timed:
+                _device_synchronize(device)
+                t_opt = time.perf_counter()
+                _log_step_timing(
+                    [
+                        t_data - step_end,
+                        t_fwd - t_data,
+                        t_opt - t_fwd,
+                        float(batch.num_nodes),
+                        _device_reserved_gb(device),
+                    ],
+                    device,
+                    distributed,
+                    rank,
+                    epoch,
+                    step_idx,
+                )
 
             if debug_ddp and distributed and step_idx < debug_steps:
                 _log_model_sync(model.module, rank, world_size, tag=f"post_step_epoch={epoch}_step={step_idx}")
@@ -813,7 +944,7 @@ def fit(
                     break
 
 
-            reduced_loss = _mean_reduce(loss.detach(), distributed)
+            reduced_loss, reduced_metrics = _mean_reduce_loss_and_metrics(loss, _metrics, distributed)
             reduced_loss_value = float(reduced_loss.item())
             _step_schedulers(
                 scheduler_cfgs,
@@ -871,11 +1002,6 @@ def fit(
 
             should_log = step_idx % int(native_cfg.get("log_every_n_steps", 50)) == 0
             if should_log:
-                metric_keys = tuple(_metrics)
-                reduced_metric_values = _mean_reduce(
-                    torch.stack([_metrics[key].detach() for key in metric_keys]), distributed
-                )
-                reduced_metrics = dict(zip(metric_keys, reduced_metric_values))
                 if _is_rank_zero(rank):
                     logger.info(
                         "epoch=%s step=%s lr=%1.2e loss_train=%.6f pos_train=%.6f cell_train=%.6f  atom_train=%.6f",
@@ -891,10 +1017,14 @@ def fit(
                             ).item()
                         ),
                     )
+                    cond_summary = _format_cond_metrics(reduced_metrics)
+                    if cond_summary:
+                        logger.info("epoch=%s step=%s cond_train %s", epoch, step_idx, cond_summary)
                     if wandb_run is not None:
                         wandb_run.log(
                             {"loss_train_step": reduced_loss_value, "epoch": epoch}
                         )
+            step_end = time.perf_counter()
 
         avg_train = train_loss_sum / max(train_steps, 1)
         _log_streaming_statistics(
@@ -912,12 +1042,15 @@ def fit(
             val_loss_sum = 0.0
             val_steps = 0
             val_metrics = {'atomic_numbers':0,'pos':0,'cell':0}
+            val_cond_metrics = {}
             with torch.no_grad():
                 for batch in val_loader:
                     batch = _to_device(batch, device)
                     loss, _metrics = calc_loss(model.module, batch) if distributed else calc_loss(model, batch)
-                    reduced_loss = _mean_reduce(loss.detach(), distributed)
-                    val_metrics = {key:float(_mean_reduce(_metrics[key].detach(),distributed).item())+val for key,val in val_metrics.items()}
+                    reduced_loss, reduced_val = _mean_reduce_loss_and_metrics(loss, _metrics, distributed)
+                    val_metrics = {key:float(reduced_val[key].item())+val for key,val in val_metrics.items()}
+                    for k in sorted(k for k in reduced_val if k.startswith("cond/")):
+                        val_cond_metrics[k] = val_cond_metrics.get(k, 0.0) + float(reduced_val[k].item())
                     val_loss_sum += float(reduced_loss.item())
                     val_steps += 1
             val_loss = val_loss_sum / max(val_steps, 1)
@@ -942,6 +1075,10 @@ def fit(
                 val_metrics['cell'],
                 val_metrics['atomic_numbers'],
             )
+            if val_loss is not None:
+                cond_summary = _format_cond_metrics(val_cond_metrics)
+                if cond_summary:
+                    logger.info("epoch=%s cond_val %s", epoch, cond_summary)
             if wandb_run is not None:
                 metrics = {"loss_train": avg_train, "epoch": epoch}
                 if val_loss is not None:
