@@ -114,10 +114,16 @@ def save_structures(output_path: Path, structures: Sequence[Structure]) -> None:
     try:
         ase.io.write(output_path / GENERATED_CRYSTALS_EXTXYZ_FILE_NAME, ase_atoms)
 
-        with ZipFile(output_path / GENERATED_CRYSTALS_ZIP_FILE_NAME, "w") as zip_obj:
+        # Write intermediate CIFs to a unique temp dir under the output path (on the
+        # parallel file system) instead of shared /tmp, so concurrent jobs on the
+        # same node cannot overwrite each other's files.
+        with TemporaryDirectory(dir=output_path) as tmp_dir, ZipFile(
+            output_path / GENERATED_CRYSTALS_ZIP_FILE_NAME, "w"
+        ) as zip_obj:
             for ix, ase_atom in enumerate(ase_atoms):
-                ase.io.write(f"/tmp/gen_{ix}.cif", ase_atom, format="cif")
-                zip_obj.write(f"/tmp/gen_{ix}.cif", arcname=f"gen_{ix}.cif")
+                cif_path = os.path.join(tmp_dir, f"gen_{ix}.cif")
+                ase.io.write(cif_path, ase_atom, format="cif")
+                zip_obj.write(cif_path, arcname=f"gen_{ix}.cif")
     except IOError as e:
         print(f"Got error {e} writing the generated structures to disk.")
 
