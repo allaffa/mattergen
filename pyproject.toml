@@ -53,7 +53,7 @@ dependencies = [
 "hydra-joblib-launcher==1.1.5",
 "jupyterlab>=4.2.5",
 "lmdb",
-"matplotlib==3.8.4",
+"matplotlib>=3.9.2,<3.11",
 "matscipy>=0.7.0",
 "mattersim>=1.1",
 "monty==2024.7.30 ",  # keep up-to-date together with pymatgen, atomate2
