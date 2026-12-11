@@ -36,7 +36,7 @@ cd "${REPO_ROOT}"
 mkdir -p jobOutputs
 
 DATA_MODULE="${DATA_MODULE:-OMat24-v2}"
-CHECKPOINT_PATH="${CHECKPOINT_PATH:-${REPO_ROOT}/outputs/chain-5999486/checkpoints/last.ckpt}"
+CHECKPOINT_PATH="${CHECKPOINT_PATH:-}"
 RESUBMITS_LEFT="${RESUBMITS_LEFT:-0}"
 RESET_SCHEDULERS="${RESET_SCHEDULERS:-0}"
 OUTPUT_DIR="${OUTPUT_DIR:-${REPO_ROOT}/outputs/aurora-chain-${JOB_ID}}"
@@ -58,7 +58,7 @@ fi
 
 if [[ "${RESUBMITS_LEFT}" -gt 0 ]]; then
     next_job=$(qsub -W depend=afterany:"${PBS_JOBID}" \
-        -v RESUBMITS_LEFT=$((RESUBMITS_LEFT - 1)),RESET_SCHEDULERS=0,OUTPUT_DIR="${OUTPUT_DIR}",DATA_MODULE="${DATA_MODULE}",CHECKPOINT_PATH="${CHECKPOINT_PATH}" \
+        -v RESUBMITS_LEFT=$((RESUBMITS_LEFT - 1)),RESET_SCHEDULERS=0,OUTPUT_DIR="${OUTPUT_DIR}",DATA_MODULE="${DATA_MODULE}",CHECKPOINT_PATH="${CHECKPOINT_PATH}",REPO_ROOT="${REPO_ROOT}",MATTERGEN_VENV="${VENV}",EXTRA_OVERRIDES="${EXTRA_OVERRIDES:-}" \
         "${REPO_ROOT}/job-aurora-mattergen-train.pbs")
     echo "Queued follow-up job ${next_job} (resubmits left after it: $((RESUBMITS_LEFT - 1)))"
 fi

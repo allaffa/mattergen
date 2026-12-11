@@ -148,6 +148,8 @@ class HydraGNNAdiosCrystalDataset(Dataset):
         # Transient Lustre I/O errors surface as RuntimeError from ADIOS2; one bad read must not kill a 4096-rank job.
         for attempt in range(_READ_RETRIES + 1):
             try:
+                if attempt > 0:
+                    self._reopen()
                 return self._read_sample(idx)
             except RuntimeError as exc:
                 if "ADIOS2" not in str(exc) or attempt == _READ_RETRIES:
@@ -158,7 +160,6 @@ class HydraGNNAdiosCrystalDataset(Dataset):
                     self.label, idx, attempt + 1, _READ_RETRIES, delay, exc,
                 )
                 time.sleep(delay)
-                self._reopen()
 
     def _reopen(self):
         try:

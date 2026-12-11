@@ -134,6 +134,9 @@ def test_nonfinite_hook_logs_rank_and_samples_once(monkeypatch, caplog):
     with caplog.at_level(logging.ERROR):
         assert _nonfinite_logging_allreduce_hook(state, bucket) is expected
         assert _nonfinite_logging_allreduce_hook(state, bucket) is expected
+        assert not caplog.records
+        state.flush()
+        state.flush()
 
     messages = [record.message for record in caplog.records]
     assert len(messages) == 1

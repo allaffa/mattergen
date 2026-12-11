@@ -220,7 +220,8 @@ def _mean_reduce_loss_and_metrics(
     loss: torch.Tensor, metrics: dict, distributed: bool
 ) -> tuple[torch.Tensor, dict]:
     # Single-element all-reduces are unreliable on XCCL; reduce loss with the metrics in one tensor.
-    keys = tuple(metrics)
+    # Ranks may build metrics in different orders; the positional all-reduce needs a fixed one.
+    keys = tuple(sorted(metrics))
     packed = torch.stack([loss.detach().float()] + [metrics[k].detach().float() for k in keys])
     reduced = _mean_reduce(packed, distributed)
     return reduced[0], dict(zip(keys, reduced[1:]))
