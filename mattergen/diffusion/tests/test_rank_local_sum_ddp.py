@@ -15,6 +15,7 @@ from mattergen.diffusion.data.batched_data import SimpleBatchedData
 from mattergen.diffusion.losses import SummedFieldLoss
 from mattergen.diffusion.native_ddp import (
     _NonFiniteGradientHookState,
+    _mean_reduce_loss_and_metrics,
     _nonfinite_logging_allreduce_hook,
 )
 
@@ -84,6 +85,35 @@ def _rank_local_sum_worker(rank: int, init_file: str) -> None:
 def test_ddp_averages_unequal_rank_local_sums(tmp_path):
     mp.spawn(
         _rank_local_sum_worker,
+        args=(str(tmp_path / "ddp-init"),),
+        nprocs=2,
+        join=True,
+    )
+
+
+def _metric_order_worker(rank: int, init_file: str) -> None:
+    os.environ.setdefault("GLOO_SOCKET_IFNAME", "lo")
+    dist.init_process_group(
+        "gloo", init_method=f"file://{init_file}", rank=rank, world_size=2
+    )
+    try:
+        if rank == 0:
+            metrics = {"a": torch.tensor(1.0), "b": torch.tensor(10.0)}
+        else:
+            metrics = {"b": torch.tensor(30.0), "a": torch.tensor(3.0)}
+        loss, reduced = _mean_reduce_loss_and_metrics(
+            torch.tensor(float(rank)), metrics, distributed=True
+        )
+        torch.testing.assert_close(loss, torch.tensor(0.5))
+        torch.testing.assert_close(reduced["a"], torch.tensor(2.0))
+        torch.testing.assert_close(reduced["b"], torch.tensor(20.0))
+    finally:
+        dist.destroy_process_group()
+
+
+def test_metric_reduction_is_independent_of_key_order(tmp_path):
+    mp.spawn(
+        _metric_order_worker,
         args=(str(tmp_path / "ddp-init"),),
         nprocs=2,
         join=True,
