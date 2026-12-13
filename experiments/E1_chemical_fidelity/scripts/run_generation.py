@@ -170,6 +170,8 @@ class CampaignRuntime:
         self.trained_fields = list(self.model.diffusion_module.model.cond_fields_model_was_trained_on)
         for f in c["properties"] + c["disabled_fields"]:
             assert f in self.trained_fields, f"{f} not supported by {self.model_key}: {self.trained_fields}"
+        for f in c.get("property_values", {}):
+            assert f in c["properties"] and f != "chemical_system", f"property_values[{f}] must be an active numeric field"
 
     # ---- conditioning data -------------------------------------------------------------------
     def conditioning_batch(self, sid: str, num_atoms: list[int]):
@@ -178,7 +180,9 @@ class CampaignRuntime:
         from mattergen.common.data.transform import SetProperty
 
         label = system_string(SYSTEMS[sid]["elements"])
-        ds = NumAtomsCrystalDataset(num_atoms=np.asarray(num_atoms), transforms=[SetProperty("chemical_system", label)])
+        tf = [SetProperty("chemical_system", label)]
+        tf += [SetProperty(k, float(v)) for k, v in self.camp_cfg.get("property_values", {}).items()]
+        ds = NumAtomsCrystalDataset(num_atoms=np.asarray(num_atoms), transforms=tf)
         return collate([ds[i] for i in range(len(ds))])
 
     def audit_conditioning(self, cond_batch) -> dict:
@@ -298,7 +302,8 @@ def write_batch(rt: CampaignRuntime, sid: str, plan_rows: list[dict], res, attem
     meta = {"campaign": rt.campaign, "system_id": sid, "batch_index": plan_rows[0]["batch_index"], "batch_size": len(plan_rows),
             "batch_seed": plan_rows[0]["batch_seed"], "attempts": attempts, "env": env, **timing,
             "sampling_config_id": rt.sampling_config_id, "element_mask": c["element_mask"],
-            "disabled_fields": c["disabled_fields"], "properties": c["properties"], "finished": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            "disabled_fields": c["disabled_fields"], "properties": c["properties"], "property_values": c.get("property_values", {}),
+            "finished": time.strftime("%Y-%m-%dT%H:%M:%S")}
     json.dump(meta, open(tmp / "batch_meta.json", "w"), indent=1)
     store.commit_batch(tmp, final_dir)
     return rows, meta
