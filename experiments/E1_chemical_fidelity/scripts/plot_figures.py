@@ -14,7 +14,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from e1lib.chem import SYSTEMS  # noqa: E402
+from e1lib.chem import SYSTEMS, WORK_ROOT  # noqa: E402
 from e1lib.metrics import element_presence, summarize  # noqa: E402
 
 E1_ROOT = Path(__file__).resolve().parents[1]
@@ -132,7 +132,7 @@ def main():
     ap.add_argument("--campaign-b", default="C2b_chemforcegen_nomask")
     ap.add_argument("--name-a", default="MatterGen")
     ap.add_argument("--name-b", default="ChemForceGen")
-    ap.add_argument("--out-root", default=str(E1_ROOT))
+    ap.add_argument("--out-root", default=str(WORK_ROOT))
     args = ap.parse_args()
     root = Path(args.out_root)
     man = pd.read_csv(root / "analysis" / f"sample_manifest_{args.tag}.csv", keep_default_na=False, na_values=[""])

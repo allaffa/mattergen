@@ -25,6 +25,7 @@ from e1lib.analysis import (  # noqa: E402
 )
 from e1lib.metrics import composition_diagnostics, element_presence, omitted_elements, summarize  # noqa: E402
 from run_generation import read_plan  # noqa: E402
+from e1lib.chem import PLAN_ID, WORK_ROOT  # noqa: E402
 
 E1_ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,15 +63,15 @@ def provenance_summary(results_root: Path, campaigns: list[str]) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--plan-config", default=str(E1_ROOT / "configs" / "plan_config_E1.json"))
-    ap.add_argument("--plan-csv", default=str(E1_ROOT / "configs" / "sample_plan_E1.csv"))
-    ap.add_argument("--results-root", default=str(E1_ROOT / "results"))
+    ap.add_argument("--plan-config", default=str(WORK_ROOT / "configs" / f"plan_config_{PLAN_ID}.json"))
+    ap.add_argument("--plan-csv", default=str(WORK_ROOT / "configs" / f"sample_plan_{PLAN_ID}.csv"))
+    ap.add_argument("--results-root", default=str(WORK_ROOT / "results"))
     ap.add_argument("--campaign-a", default="C1b_mattergen_nomask")
     ap.add_argument("--campaign-b", default="C2b_chemforcegen_nomask")
     ap.add_argument("--name-a", default="MatterGen")
     ap.add_argument("--name-b", default="ChemForceGen")
     ap.add_argument("--tag", default="primary")
-    ap.add_argument("--out-root", default=str(E1_ROOT))
+    ap.add_argument("--out-root", default=str(WORK_ROOT))
     ap.add_argument("--n-boot", type=int, default=4000)
     args = ap.parse_args()
 
@@ -93,7 +94,7 @@ def main():
     s = summarize(manifest, req)
     s.to_csv(an / f"summary_by_campaign_system_{tag}.csv", index=False)
     write_diagnostic_tables(s, tb / f"E1_diagnostic_{tag}.csv", tb / f"E1_diagnostic_{tag}.tex",
-                            f"E1 chemical outcomes and generation failures per model and chemical system ({tag}).", f"tab:e1-diagnostic-{tag}")
+                            f"{PLAN_ID} chemical outcomes and generation failures per model and chemical system ({tag}).", f"tab:e1-diagnostic-{tag}")
     t = fidelity_table(s, manifest, args.campaign_a, args.campaign_b, n_boot=args.n_boot)
     write_fidelity_tables(t, tb / f"E1_fidelity_{tag}.csv", tb / f"E1_fidelity_{tag}.tex", args.name_a, args.name_b,
                           f"Exact chemical-system fidelity (95\\% Wilson intervals; difference: Newcombe) for {args.name_b} versus {args.name_a} ({tag} campaigns).", f"tab:e1-fidelity-{tag}")

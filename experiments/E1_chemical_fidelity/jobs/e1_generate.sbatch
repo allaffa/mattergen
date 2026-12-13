@@ -21,10 +21,16 @@ E1_ROOT="${E1_ROOT:-/lustre/orion/lrn110/world-shared/mlupopa/MatterGen/matterge
 source "${E1_ROOT}/scripts/env.sh"
 
 CAMPAIGNS="${CAMPAIGNS:-C1_mattergen,C2_chemforcegen}"
-PLAN_CONFIG="${PLAN_CONFIG:-${E1_ROOT}/configs/plan_config_E1.json}"
-PLAN_CSV="${PLAN_CSV:-${E1_ROOT}/configs/sample_plan_E1.csv}"
-RESULTS_ROOT="${RESULTS_ROOT:-${E1_ROOT}/results}"
-SYSTEMS="${SYSTEMS:-M1,M2,M3,M4,M5,M6,M7,M8}"
+export E1_SYSTEM_SET="${E1_SYSTEM_SET:-E1}"
+if [[ "${E1_SYSTEM_SET}" == "E1" ]]; then
+  WORK="${E1_ROOT}"; DEFAULT_SYSTEMS="M1,M2,M3,M4,M5,M6,M7,M8"
+else
+  WORK="${E1_ROOT}/ood"; DEFAULT_SYSTEMS="O1,O2,O3,O4,O5,O6,O7,O8,I1,I2,I3,I4"
+fi
+PLAN_CONFIG="${PLAN_CONFIG:-${WORK}/configs/plan_config_${E1_SYSTEM_SET}.json}"
+PLAN_CSV="${PLAN_CSV:-${WORK}/configs/sample_plan_${E1_SYSTEM_SET}.csv}"
+RESULTS_ROOT="${RESULTS_ROOT:-${WORK}/results}"
+SYSTEMS="${SYSTEMS:-${DEFAULT_SYSTEMS}}"
 STALE_SECONDS="${STALE_SECONDS:-1800}"
 EXTRA=""
 [[ "${RETRY_FAILED:-0}" == "1" ]] && EXTRA="--retry-failed"

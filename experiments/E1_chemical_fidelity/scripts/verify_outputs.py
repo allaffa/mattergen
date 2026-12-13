@@ -15,13 +15,14 @@ import ase.io
 import numpy as np
 import pandas as pd
 
-E1_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from e1lib.chem import WORK_ROOT  # noqa: E402
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", required=True)
-    ap.add_argument("--root", default=str(E1_ROOT), help="directory the manifest paths are relative to")
+    ap.add_argument("--root", default=str(WORK_ROOT), help="directory the manifest paths are relative to")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     man = pd.read_csv(args.manifest, keep_default_na=False, na_values=[""])

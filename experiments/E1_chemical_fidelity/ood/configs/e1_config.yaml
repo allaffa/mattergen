@@ -1,0 +1,65 @@
+# E1 chemical-system fidelity: master configuration.
+# Everything the plan / workers / analysis need is resolved from here (and echoed next to the results).
+experiment_id: E1_chemical_fidelity_ood
+plan_id: E1OOD                    # follow-up: chemical systems absent from OMat24 + present controls
+base_seed: 20261213               # root of all deterministic seeds
+n_samples_per_system: 500
+batch_size: 125                   # plan batch (== inference batch); set from the memory-capacity test
+max_attempts_per_batch: 3         # software failures only; same seed on every retry
+
+# Atom-count policy: common feasible support for both models.
+atom_counts:
+  source_dataset: OMat24-v2
+  stats_file: dataset_statistics/omat24_chemsys_stats.json
+  max_atoms: 20                   # MatterGen (Alex-MP-20) training range; ChemForceGen is evaluated on the same support
+  min_atoms: n_elements           # at least one atom per requested element
+  min_support_count: 100          # min #OMat24 configs inside the support to use a system-specific histogram
+  fallback_order: [exact_system, superset_systems, global_omat24]
+
+sampling:
+  N: 1000                         # reverse-diffusion steps
+  n_steps_corrector: 1
+  guidance_scale: 2.0             # classifier-free guidance strength (value used in the MatterGen README)
+  sampling_config_dir: sampling_conf   # relative to the repo root; sampling_conf/default.yaml
+  sampling_config_name: default
+  precision: float32
+  record_trajectories: false
+
+models:
+  mattergen_chemical_system:
+    model_path: experiments/E1_chemical_fidelity/checkpoints/mattergen_chemical_system
+    load_epoch: last
+    source: "huggingface microsoft/mattergen checkpoints/chemical_system/checkpoints/last.ckpt"
+    source_lfs_oid_sha256: 4ad21d977c2b776a31c92498c4d1c88d3e1e286deeb941e997af8e082310b80e
+    conditioning_fields_trained: [chemical_system]
+  chemforcegen:
+    model_path: experiments/E1_chemical_fidelity/checkpoints/chemforcegen
+    load_epoch: last
+    source: "outputs/chain-5999486/checkpoints/last.ckpt (Frontier job chain 5999486, epoch 71 completed)"
+    conditioning_fields_trained: [chemical_system, force_rms]
+
+campaigns:
+  C1_mattergen:
+    model: mattergen_chemical_system
+    properties: [chemical_system]
+    disabled_fields: []
+    element_mask: true            # repository default of mattergen-generate (mask_disallowed_elements)
+    role: supplementary
+  C2_chemforcegen:
+    model: chemforcegen
+    properties: [chemical_system]
+    disabled_fields: [force_rms]  # force conditioning disabled through the unconditional-embedding mask
+    element_mask: true
+    role: supplementary
+  C1b_mattergen_nomask:
+    model: mattergen_chemical_system
+    properties: [chemical_system]
+    disabled_fields: []
+    element_mask: false           # primary: learned conditioning only, no hard element mask
+    role: primary
+  C2b_chemforcegen_nomask:
+    model: chemforcegen
+    properties: [chemical_system]
+    disabled_fields: [force_rms]
+    element_mask: false
+    role: primary

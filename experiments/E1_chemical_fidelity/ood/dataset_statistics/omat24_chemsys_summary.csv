@@ -1,0 +1,13 @@
+system_id,system,n_train_exact,n_val_exact,n_train_superset,n_val_superset,n_distinct_compositions_train,n_distinct_compositions_val,exact_system_in_training_data,natoms_exact_min,natoms_exact_q05,natoms_exact_q25,natoms_exact_median,natoms_exact_q75,natoms_exact_q95,natoms_exact_max,natoms_superset_median,train_fraction_ppm,role
+O1,Nb-Ta-Ti-Zr,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+O2,Co-Fe-Mn-Ni,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+O3,Mo-Nb-Ta-V-W,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+O4,Co-Cr-Fe-Mn-Ni,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+O5,Al-Co-Cr-Fe-Ni,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+O6,Li-La-Zr-Ta-O,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+O7,Co-Cu-Mg-Ni-Zn-O,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+O8,Ba-Ca-Sr-Ti-Zr-O,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+I1,Mo-Nb-Ta-W,129,19,129,19,13,10,True,9.0,9.0,10.0,11.0,12.0,96.0,96.0,11.0,1.5257138309400502,present (exact system in training data)
+I2,Hf-Nb-Ti-Zr,89,7,89,7,1,1,True,4.0,4.0,4.0,4.0,16.0,16.0,16.0,4.0,1.0526242709586393,present (exact system in training data)
+I3,Co-Mg-Ni-O,345,36,345,36,10,10,True,8.0,8.0,11.0,16.0,64.0,72.0,72.0,16.0,4.080397454839669,present (exact system in training data)
+I4,Li-Co-Mn-Ni-O,128,22,128,22,4,4,True,12.0,12.0,12.0,16.0,20.0,28.0,28.0,16.0,1.513886591940515,present (exact system in training data)

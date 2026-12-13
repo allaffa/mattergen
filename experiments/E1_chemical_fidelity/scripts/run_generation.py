@@ -24,7 +24,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e1lib import store  # noqa: E402
-from e1lib.chem import SYSTEMS, system_string  # noqa: E402
+from e1lib.chem import PLAN_ID, SYSTEMS, WORK_ROOT, system_string  # noqa: E402
 from e1lib.plan import (  # noqa: E402
     batches_of,
     load_config,
@@ -391,9 +391,9 @@ def run_unit(rt: CampaignRuntime, cfg: dict, sid: str, b: int, plan_rows: list[d
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--plan-config", default=str(E1_ROOT / "configs" / "plan_config_E1.json"))
-    ap.add_argument("--plan-csv", default=str(E1_ROOT / "configs" / "sample_plan_E1.csv"))
-    ap.add_argument("--results-root", default=str(E1_ROOT / "results"))
+    ap.add_argument("--plan-config", default=str(WORK_ROOT / "configs" / f"plan_config_{PLAN_ID}.json"))
+    ap.add_argument("--plan-csv", default=str(WORK_ROOT / "configs" / f"sample_plan_{PLAN_ID}.csv"))
+    ap.add_argument("--results-root", default=str(WORK_ROOT / "results"))
     ap.add_argument("--campaigns", default="C1_mattergen,C2_chemforcegen")
     ap.add_argument("--systems", default=",".join(SYSTEMS))
     ap.add_argument("--worker-index", type=int, default=0, help="rotates the unit order so workers start on different units")

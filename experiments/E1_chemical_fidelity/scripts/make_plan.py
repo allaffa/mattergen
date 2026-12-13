@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from e1lib.chem import SYSTEMS  # noqa: E402
+from e1lib.chem import PLAN_ID, SYSTEMS, WORK_ROOT  # noqa: E402
 from e1lib.plan import atom_count_distribution, build_system_plan, load_atom_count_inputs, load_config  # noqa: E402
 
 E1_ROOT = Path(__file__).resolve().parents[1]
@@ -17,9 +17,9 @@ E1_ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default=str(E1_ROOT / "configs" / "e1_config.yaml"))
-    ap.add_argument("--out-dir", default=str(E1_ROOT / "configs"))
-    ap.add_argument("--plan-id", default=None)
+    ap.add_argument("--config", default=str(WORK_ROOT / "configs" / "e1_config.yaml"))
+    ap.add_argument("--out-dir", default=str(WORK_ROOT / "configs"))
+    ap.add_argument("--plan-id", default=PLAN_ID)
     ap.add_argument("--n-samples", type=int, default=None)
     ap.add_argument("--batch-size", type=int, default=None)
     ap.add_argument("--base-seed", type=int, default=None)
@@ -34,7 +34,7 @@ def main():
     bs = args.batch_size or cfg["batch_size"]
     cfg["n_samples_per_system"], cfg["batch_size"] = n, bs
 
-    stats, glob = load_atom_count_inputs(cfg, E1_ROOT)
+    stats, glob = load_atom_count_inputs(cfg, WORK_ROOT)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     dists, rows = {}, []

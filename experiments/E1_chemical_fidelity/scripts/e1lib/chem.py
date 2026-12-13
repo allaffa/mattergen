@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 from collections import Counter
+from pathlib import Path
 from typing import Iterable, Sequence
 
 from ase.data import atomic_numbers as _SYM2Z
@@ -20,16 +22,38 @@ OUTCOMES = (EXACT, MISSING_ONLY, UNWANTED_ONLY, MISSING_AND_UNWANTED, UNEVALUABL
 # Highest atomic number the models can emit as an element (D3PM dim=101 -> Z=1..100; Z=101 is the mask token)
 MAX_VALID_Z = 100
 
-SYSTEMS = {
-    "M1": {"label": "Li-Ti-O", "elements": ["Li", "Ti", "O"], "class": "Battery electrode materials"},
-    "M2": {"label": "Cd-Zn-Te", "elements": ["Cd", "Zn", "Te"], "class": "Radiation-detection semiconductors"},
-    "M3": {"label": "Nb-Ta-V-Hf-Zr-Ti", "elements": ["Nb", "Ta", "V", "Hf", "Zr", "Ti"], "class": "Refractory high-entropy alloys"},
-    "M4": {"label": "Si-C", "elements": ["Si", "C"], "class": "Nuclear structural ceramics"},
-    "M5": {"label": "Cs-Pb-I", "elements": ["Cs", "Pb", "I"], "class": "Inorganic halide perovskites"},
-    "M6": {"label": "Mg-H", "elements": ["Mg", "H"], "class": "Metal hydrides"},
-    "M7": {"label": "Ba-Ti-O", "elements": ["Ba", "Ti", "O"], "class": "Ferroelectric and dielectric ceramics"},
-    "M8": {"label": "Bi-Te", "elements": ["Bi", "Te"], "class": "Thermoelectric materials"},
+SYSTEM_SETS = {
+    "E1": {
+        "M1": {"label": "Li-Ti-O", "elements": ["Li", "Ti", "O"], "class": "Battery electrode materials"},
+        "M2": {"label": "Cd-Zn-Te", "elements": ["Cd", "Zn", "Te"], "class": "Radiation-detection semiconductors"},
+        "M3": {"label": "Nb-Ta-V-Hf-Zr-Ti", "elements": ["Nb", "Ta", "V", "Hf", "Zr", "Ti"], "class": "Refractory high-entropy alloys"},
+        "M4": {"label": "Si-C", "elements": ["Si", "C"], "class": "Nuclear structural ceramics"},
+        "M5": {"label": "Cs-Pb-I", "elements": ["Cs", "Pb", "I"], "class": "Inorganic halide perovskites"},
+        "M6": {"label": "Mg-H", "elements": ["Mg", "H"], "class": "Metal hydrides"},
+        "M7": {"label": "Ba-Ti-O", "elements": ["Ba", "Ti", "O"], "class": "Ferroelectric and dielectric ceramics"},
+        "M8": {"label": "Bi-Te", "elements": ["Bi", "Te"], "class": "Thermoelectric materials"},
+    },
+    # Follow-up: O* have zero exact-system configurations in OMat24 train+val; I* are present controls.
+    "E1OOD": {
+        "O1": {"label": "Nb-Ta-Ti-Zr", "elements": ["Nb", "Ta", "Ti", "Zr"], "class": "absent: refractory alloy"},
+        "O2": {"label": "Co-Fe-Mn-Ni", "elements": ["Co", "Fe", "Mn", "Ni"], "class": "absent: 3d transition-metal alloy"},
+        "O3": {"label": "Mo-Nb-Ta-V-W", "elements": ["Mo", "Nb", "Ta", "V", "W"], "class": "absent: refractory alloy"},
+        "O4": {"label": "Co-Cr-Fe-Mn-Ni", "elements": ["Co", "Cr", "Fe", "Mn", "Ni"], "class": "absent: 3d transition-metal alloy"},
+        "O5": {"label": "Al-Co-Cr-Fe-Ni", "elements": ["Al", "Co", "Cr", "Fe", "Ni"], "class": "absent: 3d transition-metal alloy"},
+        "O6": {"label": "Li-La-Zr-Ta-O", "elements": ["Li", "La", "Zr", "Ta", "O"], "class": "absent: oxide"},
+        "O7": {"label": "Co-Cu-Mg-Ni-Zn-O", "elements": ["Co", "Cu", "Mg", "Ni", "Zn", "O"], "class": "absent: oxide"},
+        "O8": {"label": "Ba-Ca-Sr-Ti-Zr-O", "elements": ["Ba", "Ca", "Sr", "Ti", "Zr", "O"], "class": "absent: oxide"},
+        "I1": {"label": "Mo-Nb-Ta-W", "elements": ["Mo", "Nb", "Ta", "W"], "class": "present: refractory alloy"},
+        "I2": {"label": "Hf-Nb-Ti-Zr", "elements": ["Hf", "Nb", "Ti", "Zr"], "class": "present: refractory alloy"},
+        "I3": {"label": "Co-Mg-Ni-O", "elements": ["Co", "Mg", "Ni", "O"], "class": "present: oxide"},
+        "I4": {"label": "Li-Co-Mn-Ni-O", "elements": ["Li", "Co", "Mn", "Ni", "O"], "class": "present: oxide"},
+    },
 }
+SYSTEM_SET = os.environ.get("E1_SYSTEM_SET", "E1")
+SYSTEMS = SYSTEM_SETS[SYSTEM_SET]
+PLAN_ID = SYSTEM_SET
+_E1_DIR = Path(__file__).resolve().parents[2]
+WORK_ROOT = _E1_DIR if SYSTEM_SET == "E1" else _E1_DIR / "ood"  # configs/, results/, analysis/, ... of the active set
 
 
 def parse_elements(spec) -> frozenset[str]:
