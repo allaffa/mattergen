@@ -1,0 +1,9 @@
+system_id,system,n_train_exact,n_val_exact,n_train_superset,n_val_superset,n_distinct_compositions_train,n_distinct_compositions_val,exact_system_in_training_data,natoms_exact_min,natoms_exact_q05,natoms_exact_q25,natoms_exact_median,natoms_exact_q75,natoms_exact_q95,natoms_exact_max,natoms_superset_median,train_fraction_ppm,role
+M1,Li-Ti-O,3398,367,20638,2199,56,42,True,4.0,4.0,12.0,21.0,42.0,80.0,97.0,22.0,40.18895812042086,present (exact system in training data)
+M2,Cd-Zn-Te,1962,223,2595,298,14,13,True,3.0,3.0,4.0,5.0,10.0,20.0,72.0,5.0,23.205042917088203,present (exact system in training data)
+M3,Nb-Ta-V-Hf-Zr-Ti,0,0,0,0,0,0,False,,,,,,,,,0.0,absent from OMat24: chemical-generalization test
+M4,Si-C,5455,589,76945,8654,25,24,True,2.0,3.0,6.0,12.0,56.0,72.0,96.0,10.0,64.51758874246491,present (exact system in training data)
+M5,Cs-Pb-I,1204,125,8144,843,30,25,True,4.0,7.0,12.0,16.0,56.0,80.0,80.0,12.0,14.239995755440468,present (exact system in training data)
+M6,Mg-H,815,92,134500,14914,8,6,True,2.0,2.0,12.0,12.0,16.0,80.0,80.0,10.0,9.639199784621248,present (exact system in training data)
+M7,Ba-Ti-O,1949,232,12279,1372,41,37,True,5.0,5.0,10.0,16.0,41.0,94.0,124.0,18.0,23.051288810094245,present (exact system in training data)
+M8,Bi-Te,1417,173,145905,16416,13,10,True,2.0,4.0,5.0,12.0,16.0,96.0,96.0,12.0,16.75919766234148,present (exact system in training data)
