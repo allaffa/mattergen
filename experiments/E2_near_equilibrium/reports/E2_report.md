@@ -91,47 +91,47 @@ Per-model pooled medians (robustness to the choice of MLIP):
 
 25 structures per (campaign, system), drawn at random (seeded) among structurally valid, chemically exact samples (`configs/dft_subset.csv`).
 
-| campaign                                   |   failed |   ok |   pending |
-|:-------------------------------------------|---------:|-----:|----------:|
-| C1 MatterGen                               |        0 |   55 |       145 |
-| C2 ChemForceGen, no force conditioning     |        1 |   55 |       144 |
-| C3-low ChemForceGen, force_rms = 0.01 eV/Å |        0 |   55 |       145 |
+| campaign                                   |   failed |   ok |   unconverged |
+|:-------------------------------------------|---------:|-----:|--------------:|
+| C1 MatterGen                               |        0 |  200 |             0 |
+| C2 ChemForceGen, no force conditioning     |        5 |  193 |             2 |
+| C3-low ChemForceGen, force_rms = 0.01 eV/Å |        1 |  199 |             0 |
 
 DFT RMS force (eV/Å):
 
 | campaign                                   |   count |   mean |     std |   min |   25% |   50% |    75% |      max |
 |:-------------------------------------------|--------:|-------:|--------:|------:|------:|------:|-------:|---------:|
-| C1 MatterGen                               |  55.000 |  0.231 |   0.213 | 0.012 | 0.080 | 0.185 |  0.328 |    1.127 |
-| C2 ChemForceGen, no force conditioning     |  55.000 | 63.650 | 176.351 | 0.118 | 1.998 | 7.088 | 30.486 | 1083.231 |
-| C3-low ChemForceGen, force_rms = 0.01 eV/Å |  55.000 | 61.095 | 343.634 | 0.037 | 0.315 | 0.732 |  2.893 | 2502.602 |
+| C1 MatterGen                               | 200.000 |  0.251 |   0.265 | 0.010 | 0.087 | 0.185 |  0.313 |    1.707 |
+| C2 ChemForceGen, no force conditioning     | 193.000 | 54.893 | 178.756 | 0.118 | 2.349 | 7.411 | 23.310 | 1681.315 |
+| C3-low ChemForceGen, force_rms = 0.01 eV/Å | 199.000 | 27.439 | 189.180 | 0.021 | 0.319 | 0.699 |  2.707 | 2502.602 |
 
 MLIP vs DFT on the same structures (median |ΔF_rms|, median ratio, Spearman ρ, RMSE of log10 F_rms, median |ΔE/atom| in eV):
 
 | model                |   n |   mae_force_rms |   median_ratio |   spearman |   log10_rmse |   mae_energy_per_atom |
 |:---------------------|----:|----------------:|---------------:|-----------:|-------------:|----------------------:|
-| mace-mh-1-omat       | 165 |           0.035 |          0.996 |      0.994 |        0.117 |                 0.019 |
-| ensemble-median      | 165 |           0.032 |          0.997 |      0.992 |        0.119 |               nan     |
-| mace-omat-0-medium   | 165 |           0.038 |          1.002 |      0.992 |        0.122 |                 0.019 |
-| mace-mh-0-omat       | 165 |           0.067 |          1.023 |      0.990 |        0.135 |                 0.018 |
-| uma-s-1p2-omat       | 165 |           0.023 |          0.999 |      0.997 |        0.148 |                 0.008 |
-| mace-omat-0-small    | 165 |           0.052 |          0.999 |      0.983 |        0.153 |                 0.019 |
-| mace-matpes-pbe-0    | 165 |           0.084 |          0.953 |      0.985 |        0.165 |                 0.044 |
-| mace-mpa-0-medium    | 165 |           0.076 |          0.966 |      0.986 |        0.169 |                 0.055 |
-| uma-s-1p2p1-omat     | 165 |           0.026 |          1.000 |      0.994 |        0.170 |                 0.009 |
-| uma-m-1p1-omat       | 165 |           0.024 |          0.999 |      0.996 |        0.171 |                 0.007 |
-| uma-s-1p1-omat       | 165 |           0.023 |          1.004 |      0.996 |        0.183 |                 0.008 |
-| mace-matpes-r2scan-0 | 165 |           0.100 |          0.985 |      0.977 |        0.187 |                15.911 |
-| mace-mp-0b2-medium   | 165 |           0.113 |          0.991 |      0.975 |        0.206 |                 0.128 |
-| mace-mp-0b2-small    | 165 |           0.143 |          0.997 |      0.976 |        0.218 |                 0.137 |
-| mace-mp-0b3-medium   | 165 |           0.140 |          0.951 |      0.975 |        0.226 |                 0.118 |
-| mace-mp-0b2-large    | 165 |           0.151 |          0.977 |      0.969 |        0.227 |                 0.118 |
-| mace-mp-0b-medium    | 165 |           0.120 |          0.969 |      0.974 |        0.233 |                 0.102 |
-| mace-mp-0b-small     | 165 |           0.125 |          0.959 |      0.972 |        0.272 |                 0.125 |
-| mace-mp-0-large      | 165 |           0.149 |          0.998 |      0.948 |        0.357 |                 0.134 |
-| mace-mp-0-small      | 165 |           0.142 |          1.065 |      0.963 |        0.450 |                 0.105 |
-| mace-mp-0-medium     | 165 |           0.128 |          1.000 |      0.976 |        0.551 |                 0.143 |
+| ensemble-median      | 592 |           0.044 |          0.995 |      0.995 |        0.102 |               nan     |
+| mace-omat-0-medium   | 592 |           0.042 |          0.996 |      0.994 |        0.109 |                 0.020 |
+| uma-s-1p2-omat       | 592 |           0.026 |          0.998 |      0.998 |        0.112 |                 0.010 |
+| uma-s-1p2p1-omat     | 592 |           0.027 |          0.999 |      0.997 |        0.124 |                 0.011 |
+| uma-m-1p1-omat       | 592 |           0.023 |          0.998 |      0.997 |        0.133 |                 0.009 |
+| mace-omat-0-small    | 592 |           0.053 |          0.990 |      0.989 |        0.135 |                 0.018 |
+| uma-s-1p1-omat       | 592 |           0.032 |          0.998 |      0.997 |        0.139 |                 0.011 |
+| mace-mh-0-omat       | 592 |           0.063 |          1.001 |      0.989 |        0.140 |                 0.018 |
+| mace-mpa-0-medium    | 592 |           0.084 |          0.966 |      0.990 |        0.149 |                 0.045 |
+| mace-matpes-pbe-0    | 592 |           0.082 |          0.947 |      0.986 |        0.150 |                 0.033 |
+| mace-matpes-r2scan-0 | 592 |           0.078 |          0.991 |      0.982 |        0.164 |                14.622 |
+| mace-mp-0b2-medium   | 592 |           0.118 |          0.998 |      0.977 |        0.192 |                 0.091 |
+| mace-mp-0b3-medium   | 592 |           0.116 |          0.964 |      0.977 |        0.202 |                 0.092 |
+| mace-mp-0b2-large    | 592 |           0.139 |          1.011 |      0.972 |        0.212 |                 0.085 |
+| mace-mp-0b2-small    | 592 |           0.143 |          1.028 |      0.972 |        0.220 |                 0.104 |
+| mace-mh-1-omat       | 592 |           0.049 |          0.995 |      0.994 |        0.292 |                 0.019 |
+| mace-mp-0b-medium    | 592 |           0.112 |          0.964 |      0.980 |        0.343 |                 0.090 |
+| mace-mp-0b-small     | 592 |           0.114 |          0.981 |      0.979 |        0.344 |                 0.097 |
+| mace-mp-0-large      | 592 |           0.146 |          0.986 |      0.964 |        0.365 |                 0.112 |
+| mace-mp-0-small      | 592 |           0.130 |          1.027 |      0.970 |        0.445 |                 0.092 |
+| mace-mp-0-medium     | 592 |           0.143 |          0.975 |      0.972 |        0.530 |                 0.116 |
 
-Failed DFT calculations (1): E1-C2b-M7-00098. Reasons are in each directory's `FAILED` file.
+Failed DFT calculations (6): E1-C2b-M1-00318, E1-C2b-M1-00251, E1-C2b-M8-00200, E1-C2b-M7-00098, E1-C2b-M7-00292, E2-C3low-M5-00261. Reasons are in each directory's `FAILED` file.
 
 ## 6. Deviations and limitations
 
@@ -153,4 +153,5 @@ _not yet written_
 - `figures/E2-B_force_rms_by_system.png`
 - `figures/E2-C_force_rms_per_mlip.png`
 - `figures/E2-D_min_distance.png`
+- `figures/E2-E_mlip_vs_dft.png`
 

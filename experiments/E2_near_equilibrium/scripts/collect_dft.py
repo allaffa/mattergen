@@ -21,17 +21,22 @@ def parse(d: Path) -> dict:
     r = {"sample_id": meta["sample_id"], "campaign": d.parent.parent.name, "system_id": d.parent.name, "num_atoms": meta["num_atoms"]}
     if not (d / "DONE").exists():
         return r | {"dft_status": "failed" if (d / "FAILED").exists() else "pending"}
+    cache = d / "parsed.json"
+    if cache.exists():
+        return json.load(open(cache))
     out = (d / "OUTCAR").read_text(errors="ignore")
-    nelm = json.load(open(d / "meta.json"))["incar"]["NELM"]
+    nelm = meta["incar"]["NELM"]
     steps = out.count("Iteration")
     converged = "aborting loop because EDIFF is reached" in out
-    at = read(d / "OUTCAR", format="vasp-out", index=-1)
+    at = read(d / "vasprun.xml", format="vasp-xml", index=-1)
     f = at.get_forces()
     fn = np.linalg.norm(f, axis=1)
     np.save(d / "forces.npy", f)
-    return r | {"dft_status": "ok" if converged else "unconverged", "scf_steps": steps, "nelm": nelm,
-                "dft_energy": at.get_potential_energy(), "dft_energy_per_atom": at.get_potential_energy() / len(at),
-                "dft_force_rms": float(np.sqrt((fn**2).mean())), "dft_force_max": float(fn.max())}
+    r |= {"dft_status": "ok" if converged else "unconverged", "scf_steps": steps, "nelm": nelm,
+          "dft_energy": at.get_potential_energy(), "dft_energy_per_atom": at.get_potential_energy() / len(at),
+          "dft_force_rms": float(np.sqrt((fn**2).mean())), "dft_force_max": float(fn.max())}
+    json.dump(r, open(cache, "w"))
+    return r
 
 
 def main():
