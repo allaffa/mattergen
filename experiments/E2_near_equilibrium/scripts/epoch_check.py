@@ -1,18 +1,21 @@
 #!/usr/bin/env python
-"""Checkpoint check: epoch 47 vs epoch 71 (E2 C2/C3-low) on identical seeds (batch 0 of every system).
+"""Checkpoint check across epochs (E2 C2/C3-low) on identical seeds (batch 0 of every system).
+Epoch 71 = the E2 campaigns; other epochs = C2ep<N>/C3lowep<N> campaigns found in results/mlip*/.
 Uses the same 20-MLIP ensemble median and geometry descriptors as the main E2 analysis."""
 from __future__ import annotations
 
 import glob
+import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 E2 = Path(__file__).resolve().parents[1]
-PAIRS = {"C2 (no force)": ("C2b_chemforcegen_nomask", "C2ep47_chemforcegen_nomask"),
-         "C3-low (0.01 eV/Å)": ("C3low_chemforcegen_nomask", "C3lowep47_chemforcegen_nomask")}
+BASE = {"C2 (no force)": "C2b_chemforcegen_nomask", "C3-low (0.01 eV/Å)": "C3low_chemforcegen_nomask"}
+PREFIX = {"C2 (no force)": "C2", "C3-low (0.01 eV/Å)": "C3low"}
 REF = "C1b_mattergen_nomask"
+N_MLIP = 20
 
 
 def dmin_table(manifest: Path, root: Path) -> pd.DataFrame:
@@ -30,40 +33,62 @@ def dmin_table(manifest: Path, root: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def campaign_epoch(c: str) -> int | None:
+    if c in BASE.values():
+        return 71
+    m = re.match(r"(C2|C3low)ep(\d+)_chemforcegen_nomask$", c)
+    return int(m.group(2)) if m else None
+
+
 def main():
     ml = pd.concat([pd.read_csv(f) for f in glob.glob(str(E2 / "results" / "mlip*" / "*" / "*" / "*" / "*.csv"))
                     if "mlip_smoke" not in f], ignore_index=True)
     ml = ml[(ml.status == "ok") & ml.finite.astype(bool)]
-    ml["seed_key"] = ml.system_id + "-" + ml.sample_id.str[-5:]
     ml = ml[ml.sample_id.str[-5:].astype(int) < 125]
-    ens = ml.groupby(["sample_id", "seed_key", "campaign", "system_id"]).force_rms.median().reset_index()
-    geo = pd.read_csv(E2 / "analysis" / "geometry_descriptors.csv")
-    ep = E2 / "analysis" / "sample_manifest_ep47.csv"
-    if ep.exists():
-        geo = pd.concat([geo[["sample_id", "dmin"]], dmin_table(ep, E2)], ignore_index=True)
-    ens = ens.merge(geo[["sample_id", "dmin"]], on="sample_id", how="left")
+    ml["seed_key"] = ml.system_id + "-" + ml.sample_id.str[-5:]
+    ens = ml.groupby(["sample_id", "seed_key", "campaign", "system_id"]).agg(force_rms=("force_rms", "median"), n_mlip=("model", "nunique")).reset_index()
+    incomplete = ens[(ens.n_mlip < N_MLIP) & (ens.campaign != REF)].campaign.unique()
+    if len(incomplete):
+        print("WARNING: fewer than", N_MLIP, "MLIPs for some samples of", list(incomplete))
+    geo = [pd.read_csv(E2 / "analysis" / "geometry_descriptors.csv")[["sample_id", "dmin"]]]
+    for man in sorted((E2 / "analysis").glob("sample_manifest_ep*.csv")):
+        cache = man.with_name(man.name.replace("sample_manifest_", "dmin_"))
+        if not cache.exists():
+            dmin_table(man, E2).to_csv(cache, index=False)
+        geo.append(pd.read_csv(cache))
+    ens = ens.merge(pd.concat(geo, ignore_index=True).drop_duplicates("sample_id"), on="sample_id", how="left")
+    ens["epoch"] = ens.campaign.map(campaign_epoch)
     ens.to_csv(E2 / "analysis" / "epoch_check_samples.csv", index=False)
-    rows = []
-    ref = ens[ens.campaign == REF]
-    rows.append({"campaign": "C1 MatterGen", "epoch": "-", "n": len(ref), "median": ref.force_rms.median(),
-                 "frac_le_0.5": (ref.force_rms <= 0.5).mean(), "frac_gt_5": (ref.force_rms > 5).mean(), "frac_dmin_lt_1.5": (ref.dmin < 1.5).mean()})
-    for lab, (c71, c47) in PAIRS.items():
-        for epoch, c in (("47", c47), ("71", c71)):
-            v = ens[ens.campaign == c]
-            rows.append({"campaign": lab, "epoch": epoch, "n": len(v), "median": v.force_rms.median(), "frac_le_0.5": (v.force_rms <= 0.5).mean(),
-                         "frac_gt_5": (v.force_rms > 5).mean(), "frac_dmin_lt_1.5": (v.dmin < 1.5).mean()})
-        a, b = ens[ens.campaign == c47].set_index("seed_key").force_rms, ens[ens.campaign == c71].set_index("seed_key").force_rms
-        j = pd.concat([a.rename("ep47"), b.rename("ep71")], axis=1).dropna()
-        r = np.log10(j.ep71 / j.ep47)
+
+    def stats(v):
+        return {"n": len(v), "median": v.force_rms.median(), "frac_le_0.5": (v.force_rms <= 0.5).mean(),
+                "frac_gt_5": (v.force_rms > 5).mean(), "frac_dmin_lt_1.5": (v.dmin < 1.5).mean()}
+
+    rows = [{"campaign": "C1 MatterGen", "epoch": "-"} | stats(ens[ens.campaign == REF])]
+    pairs = []
+    for lab in BASE:
+        camps = sorted({c for c in ens.campaign.unique() if c.startswith(PREFIX[lab]) and campaign_epoch(c) is not None
+                        and (c == BASE[lab] or c.startswith(PREFIX[lab] + "ep"))}, key=campaign_epoch)
+        for c in camps:
+            rows.append({"campaign": lab, "epoch": campaign_epoch(c)} | stats(ens[ens.campaign == c]))
         rng = np.random.default_rng(0)
-        bs = [np.median(rng.choice(r, r.size)) for _ in range(2000)]
-        print(f"{lab}: paired seeds {len(j)}, median log10(F71/F47) = {np.median(r):+.3f} [{np.percentile(bs, 2.5):+.3f}, {np.percentile(bs, 97.5):+.3f}], "
-              f"F71<F47 in {(j.ep71 < j.ep47).mean():.1%} of seeds")
+        for a, b in zip(camps[:-1], camps[1:]):
+            x = pd.concat([ens[ens.campaign == a].set_index("seed_key").force_rms.rename("a"),
+                           ens[ens.campaign == b].set_index("seed_key").force_rms.rename("b")], axis=1).dropna()
+            r = np.log10(x.b / x.a)
+            bs = [np.median(rng.choice(r, r.size)) for _ in range(2000)]
+            pairs.append({"campaign": lab, "from_epoch": campaign_epoch(a), "to_epoch": campaign_epoch(b), "n_paired": len(x),
+                          "median_log10_ratio": np.median(r), "ci_lo": np.percentile(bs, 2.5), "ci_hi": np.percentile(bs, 97.5),
+                          "median_force_factor": 10 ** np.median(r), "frac_seeds_lower": (x.b < x.a).mean()})
     t = pd.DataFrame(rows)
     t.to_csv(E2 / "analysis" / "epoch_check_summary.csv", index=False)
+    p = pd.DataFrame(pairs)
+    p.to_csv(E2 / "analysis" / "epoch_check_pairs.csv", index=False)
     print(t.round(3).to_string(index=False))
-    s = ens[ens.campaign.isin([c for p in PAIRS.values() for c in p])].pivot_table(index="system_id", columns="campaign", values="force_rms", aggfunc="median")
-    print(s.round(2).to_string())
+    print(p.round(3).to_string(index=False))
+    s = ens[ens.epoch.notna()].pivot_table(index="system_id", columns=["campaign"], values="force_rms", aggfunc="median")
+    s = s[sorted(s.columns, key=lambda c: (not c.startswith("C2"), campaign_epoch(c)))]
+    print(s.round(2).rename(columns=lambda c: c.replace("_chemforcegen_nomask", "")).to_string())
 
 
 if __name__ == "__main__":
