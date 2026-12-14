@@ -104,40 +104,73 @@ def claim_path(results_root: Path, campaign: str, sid: str, batch_index: int) ->
     return system_root(results_root, campaign, sid) / "claims" / f"batch_{batch_index:04d}.claim"
 
 
-def try_claim(path: Path, stale_seconds: float = 1800.0, owner: dict | None = None) -> bool:
-    """Atomically claim a work unit; takes over a claim whose heartbeat is older than stale_seconds."""
+def _claim_token(path: Path) -> str | None:
+    try:
+        return json.loads(Path(path).read_text()).get("token")
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def _create_claim(path: Path, payload: str) -> bool:
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w") as f:
+        f.write(payload)
+    return True
+
+
+def try_claim(path: Path, stale_seconds: float = 1800.0, owner: dict | None = None) -> str | None:
+    """Atomically claim a work unit; returns the owner token, or None if another worker holds it.
+
+    A claim whose heartbeat is older than stale_seconds is taken over, but only by the worker that
+    also creates `<claim>.takeover` (O_EXCL), and only if the claim is still stale under that lock.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps({"host": socket.gethostname(), "pid": os.getpid(), "job_id": os.environ.get("SLURM_JOB_ID", ""), **(owner or {})})
-    for _ in range(2):
+    token = uuid.uuid4().hex
+    payload = json.dumps({"host": socket.gethostname(), "pid": os.getpid(), "job_id": os.environ.get("SLURM_JOB_ID", ""),
+                          "token": token, **(owner or {})})
+    if _create_claim(path, payload):
+        return token
+    lock = path.with_name(path.name + ".takeover")
+    try:
+        if time.time() - lock.stat().st_mtime > stale_seconds:  # takeover lock of a worker that died mid-takeover
+            os.remove(lock)
+    except FileNotFoundError:
+        pass
+    if not _create_claim(lock, token):
+        return None
+    try:
         try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            try:
-                age = time.time() - path.stat().st_mtime
-            except FileNotFoundError:
-                continue
-            if age < stale_seconds:
-                return False
-            try:  # only one contender wins the rename of a stale claim
-                os.rename(path, path.with_name(path.name + f".stale-{uuid.uuid4().hex[:8]}"))
-            except FileNotFoundError:
-                pass
-            continue
-        with os.fdopen(fd, "w") as f:
-            f.write(payload)
-        return True
-    return False
+            if time.time() - path.stat().st_mtime < stale_seconds:
+                return None
+            os.rename(path, path.with_name(path.name + f".stale-{uuid.uuid4().hex[:8]}"))
+        except FileNotFoundError:
+            pass
+        return token if _create_claim(path, payload) else None
+    finally:
+        try:
+            os.remove(lock)
+        except FileNotFoundError:
+            pass
 
 
-def heartbeat(path: Path) -> None:
+def heartbeat(path: Path, token: str) -> bool:
+    """Refresh the claim if this worker still owns it; returns False once it has been taken over."""
+    if _claim_token(path) != token:
+        return False
     try:
         os.utime(path, None)
     except FileNotFoundError:
-        pass
+        return False
+    return True
 
 
-def release_claim(path: Path) -> None:
+def release_claim(path: Path, token: str) -> None:
+    if _claim_token(path) != token:
+        return
     try:
         os.remove(path)
     except FileNotFoundError:

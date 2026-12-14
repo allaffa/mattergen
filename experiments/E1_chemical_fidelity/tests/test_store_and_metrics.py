@@ -107,13 +107,51 @@ def test_incomplete_batches_are_ignored_and_duplicates_detected(tmp_path):
 
 def test_claims_exclusive_and_stale_takeover(tmp_path):
     p = store.claim_path(tmp_path, "C1", "M4", 0)
-    assert store.try_claim(p) and not store.try_claim(p, stale_seconds=3600)
+    t1 = store.try_claim(p)
+    assert t1 and not store.try_claim(p, stale_seconds=3600)
     old = time.time() - 7200
     os.utime(p, (old, old))
-    assert store.try_claim(p, stale_seconds=3600)   # stale claim is taken over exactly once
-    assert not store.try_claim(p, stale_seconds=3600)
-    store.release_claim(p)
-    assert store.try_claim(p)
+    t2 = store.try_claim(p, stale_seconds=3600)   # stale claim is taken over exactly once
+    assert t2 and t2 != t1 and not store.try_claim(p, stale_seconds=3600)
+    assert not store.heartbeat(p, t1)             # the displaced worker can no longer refresh ...
+    store.release_claim(p, t1)                    # ... or release the new owner's claim
+    assert p.exists() and store.heartbeat(p, t2)
+    store.release_claim(p, t2)
+    assert not p.exists() and store.try_claim(p)
+
+
+def test_stale_takeover_is_serialized_and_rechecks_freshness(tmp_path):
+    p = store.claim_path(tmp_path, "C1", "M4", 0)
+    store.try_claim(p)
+    old = time.time() - 7200
+    os.utime(p, (old, old))
+    lock = p.with_name(p.name + ".takeover")
+    lock.write_text("other")                      # another worker is mid-takeover
+    assert store.try_claim(p, stale_seconds=3600) is None
+    lock.unlink()
+    t = store.try_claim(p, stale_seconds=3600)
+    assert t and not lock.exists()
+    os.utime(lock.parent, None)
+    lock.write_text("dead")                       # takeover lock left behind by a dead worker is cleared once stale
+    os.utime(lock, (old, old))
+    os.utime(p, (old, old))
+    assert store.try_claim(p, stale_seconds=3600) and not lock.exists()
+
+
+def test_block_offsets_for_block_sizes_that_do_not_divide_the_read_chunk(monkeypatch):
+    import scan_omat24 as S
+    rng = np.random.default_rng(0)
+    nat = rng.integers(1, 30, size=12_345_678).astype(np.int32)
+
+    class Reader:
+        def __init__(self, path): pass
+        def read(self, name, start, count, step_selection): return nat[start[0]: start[0] + count[0]]
+
+    monkeypatch.setitem(__import__("sys").modules, "adios2", types.SimpleNamespace(FileReader=Reader))
+    cs = np.concatenate([[0], np.cumsum(nat.astype(np.int64))])
+    for block in (2_000_000, 3_000_000, 1_000_000, 7_000_000):
+        offs, total = S.prefix_natoms_offsets("x", "trainset", nat.size, block)
+        assert offs == [int(cs[b]) for b in range(0, nat.size, block)] and total == int(cs[-1])
 
 
 # ---- aggregation across independent workers + restart through run_unit ------------------------
@@ -155,6 +193,19 @@ def test_retry_uses_same_seed_is_logged_and_completed_batches_are_not_regenerate
     assert [a["status"] for a in log] == ["error", "success"]
     assert RG.run_unit(rt, CFG, "M4", 0, rows, tmp_path, set(), False) == "skipped_complete"   # restart
     assert len(rt.calls) == 2
+
+
+def test_retry_failed_retires_a_failed_batch_only_while_holding_the_claim(tmp_path, patched):
+    rows = batches_of(plan())[0]
+    assert RG.run_unit(FakeRT(fail_always=True), CFG, "M4", 0, rows, tmp_path, set(), False) == "failed"
+    cl = store.claim_path(tmp_path, "C1_mattergen", "M4", 0)
+    other = store.try_claim(cl)                   # another retry worker holds the unit
+    assert RG.run_unit(FakeRT(), CFG, "M4", 0, rows, tmp_path, set(), True) == "skipped_claimed"
+    assert not (store.system_root(tmp_path, "C1_mattergen", "M4") / "retired").exists()
+    store.release_claim(cl, other)
+    assert RG.run_unit(FakeRT(), CFG, "M4", 0, rows, tmp_path, set(), True) == "generated"
+    assert len(list((store.system_root(tmp_path, "C1_mattergen", "M4") / "retired").iterdir())) == 1
+    assert RG.run_unit(FakeRT(), CFG, "M4", 0, rows, tmp_path, set(), True) == "skipped_complete"
 
 
 def test_persistent_failure_is_recorded_per_sample_and_not_silently_dropped(tmp_path, patched):

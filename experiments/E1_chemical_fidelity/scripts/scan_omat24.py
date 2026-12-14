@@ -92,16 +92,14 @@ def prefix_natoms_offsets(path, prefix, n, block):
     f = adios2.FileReader(path)
     offs = [0]
     acc = 0
-    for s in range(0, n, 5_000_000):
-        c = min(5_000_000, n - s)
+    chunk = 5_000_000
+    for s in range(0, n, chunk):
+        c = min(chunk, n - s)
         nat = np.asarray(f.read(f"{prefix}/natoms", start=[s], count=[c], step_selection=[0, 1])).astype(np.int64)
-        cs = np.cumsum(nat)
-        # block boundaries within this chunk
-        for b in range(s, s + c, block):
-            if b == 0:
-                continue
-            rel = b - s
-            offs.append(acc + (int(cs[rel - 1]) if rel > 0 else 0))
+        cs = np.concatenate([[0], np.cumsum(nat)])
+        first = ((s + block - 1) // block) * block  # first global block boundary inside [s, s + c)
+        for b in range(max(first, block), s + c, block):
+            offs.append(acc + int(cs[b - s]))
         acc += int(cs[-1])
     return offs, acc
 

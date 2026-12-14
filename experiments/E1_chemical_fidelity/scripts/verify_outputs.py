@@ -51,9 +51,11 @@ def main():
                 d = (a.get_scaled_positions(wrap=False) - f + 0.5) % 1.0 - 0.5
                 if np.isfinite(f).all() and np.abs(d).max() > 1e-4:
                     probs.append(f"fractional coordinates differ (max {np.abs(d).max():.2e})")
-                vraw, vx = abs(np.linalg.det(raw["cell"][i])), abs(np.linalg.det(np.asarray(a.cell)))
-                if np.isfinite(vraw) and abs(vraw - vx) > 1e-4 * max(vraw, 1.0):
-                    probs.append("cell volume differs")
+                cr, cx = np.asarray(raw["cell"][i], dtype=float), np.asarray(a.cell, dtype=float)
+                # Gram matrices are invariant under the rigid rotation applied when writing the extxyz cell.
+                gr, gx = cr @ cr.T, cx @ cx.T
+                if np.isfinite(gr).all() and np.abs(gr - gx).max() > 1e-4 * max(np.abs(gr).max(), 1.0):
+                    probs.append("cell metric (lengths/angles) differs")
             elif r.structural_valid:
                 probs.append("valid structure without extxyz frame")
             if probs:

@@ -101,13 +101,15 @@ def env_info() -> dict:
 
 
 class Heartbeat(threading.Thread):
-    def __init__(self, path: Path, period: float = 60.0):
+    def __init__(self, path: Path, token: str, period: float = 60.0):
         super().__init__(daemon=True)
-        self.path, self.period, self._stop_evt = path, period, threading.Event()
+        self.path, self.token, self.period, self._stop_evt = path, token, period, threading.Event()
 
     def run(self):
         while not self._stop_evt.wait(self.period):
-            store.heartbeat(self.path)
+            if not store.heartbeat(self.path, self.token):
+                print(f"WARNING: lost claim {self.path}", flush=True)
+                return
 
     def stop(self):
         self._stop_evt.set()
@@ -350,21 +352,25 @@ def write_campaign_provenance(rt: CampaignRuntime, results_root: Path, audit: di
 def run_unit(rt: CampaignRuntime, cfg: dict, sid: str, b: int, plan_rows: list[dict], results_root: Path, audit_done: set, retry_failed: bool, stale_seconds: float = 1800.0):
     final_dir = store.batch_path(results_root, rt.campaign, sid, b)
     log = store.system_root(results_root, rt.campaign, sid) / "attempts.jsonl"
-    if final_dir.exists():
-        if store.is_complete(final_dir) and retry_failed and any(r["generation_status"] == "failed" for r in store.read_batch_manifest(final_dir)):
+
+    def failed_batch() -> bool:
+        return store.is_complete(final_dir) and any(r["generation_status"] == "failed" for r in store.read_batch_manifest(final_dir))
+
+    if final_dir.exists() and not (retry_failed and failed_batch()):
+        return "skipped_complete"
+    cl = store.claim_path(results_root, rt.campaign, sid, b)
+    token = store.try_claim(cl, stale_seconds=stale_seconds, owner={"unit": f"{rt.campaign}/{sid}/{b}"})
+    if token is None:
+        return "skipped_claimed"
+    hb = Heartbeat(cl, token)
+    hb.start()
+    try:
+        if final_dir.exists():  # recheck under the claim: another worker may have committed or retired it
+            if not (retry_failed and failed_batch()):
+                return "skipped_complete"
             retired = store.system_root(results_root, rt.campaign, sid) / "retired"
             retired.mkdir(exist_ok=True)
             os.rename(final_dir, retired / f"{final_dir.name}.{int(time.time())}")
-        else:
-            return "skipped_complete"
-    cl = store.claim_path(results_root, rt.campaign, sid, b)
-    if not store.try_claim(cl, stale_seconds=stale_seconds, owner={"unit": f"{rt.campaign}/{sid}/{b}"}):
-        return "skipped_claimed"
-    hb = Heartbeat(cl)
-    hb.start()
-    try:
-        if final_dir.exists():  # committed between the check and the claim
-            return "skipped_complete"
         seed = plan_rows[0]["batch_seed"]
         last_err = ""
         for attempt in range(1, int(cfg["max_attempts_per_batch"]) + 1):
@@ -391,7 +397,7 @@ def run_unit(rt: CampaignRuntime, cfg: dict, sid: str, b: int, plan_rows: list[d
         return "failed"
     finally:
         hb.stop()
-        store.release_claim(cl)
+        store.release_claim(cl, token)
 
 
 def main():
