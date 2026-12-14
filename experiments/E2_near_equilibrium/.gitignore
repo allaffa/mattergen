@@ -1,6 +1,7 @@
-results/
-logs/
-__pycache__/
 analysis/sample_manifest_*
 checkpoints/
+logs/
+__pycache__/
+results/
+results_ep*/
 results_ep47/
