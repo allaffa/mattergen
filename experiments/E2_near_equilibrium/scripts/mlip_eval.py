@@ -44,7 +44,8 @@ def build_calculator(spec: dict, device: str):
         import yaml
 
         refs = {k: yaml.safe_load(open(v)) for k, v in refs.items()}
-        pu = load_predict_unit(str(b / "checkpoint.pt"), device=device, inference_settings="default", **refs)
+        # "default" = nitro (NVIDIA-only kernels, fails on MI250X); "multigpu" = the same settings with nitro off.
+        pu = load_predict_unit(str(b / "checkpoint.pt"), device=device, inference_settings=spec.get("inference_settings", "multigpu"), **refs)
         return FAIRChemCalculator(pu, task_name=spec.get("task", "omat"))
     raise ValueError(spec["backend"])
 

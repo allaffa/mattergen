@@ -17,7 +17,7 @@ unset LD_PRELOAD PYTHONPATH
 echo "job=${SLURM_JOB_ID} vasp=${VASP_BIN} sha256=$(sha256sum "${VASP_BIN}" | cut -c1-16)"
 worker() {
   local gpu=$1
-  for inc in $(ls -d "${DFT_ROOT}"/*/*/*/INCAR 2>/dev/null | shuf --random-source=<(yes ${gpu})); do
+  for inc in $(ls -d "${DFT_ROOT}"/*/*/*/INCAR 2>/dev/null | awk -v g="${gpu}" '{print (NR*7919+g*104729)%1000003, $0}' | sort -n | cut -d" " -f2); do
     d=$(dirname "$inc")
     [[ -e "$d/DONE" || -e "$d/FAILED" ]] && continue
     mkdir "$d/.lock" 2>/dev/null || continue
