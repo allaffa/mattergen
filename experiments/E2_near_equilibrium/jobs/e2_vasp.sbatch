@@ -31,6 +31,12 @@ worker() {
     echo "${SLURM_JOB_ID}" > "$d/.lock/job"
     ( cd "$d" && timeout "${VASP_TIMEOUT:-3000}" srun --exclusive -N1 -n1 -c7 --gpus=1 --gpu-bind=closest "${VASP_BIN}" > vasp.out 2>&1 )
     rc=$?
+    if [[ $rc -ne 0 ]] && grep -q "ZHEGV\|ZPOTRF\|EDDDAV" "$d/vasp.out" 2>/dev/null && ! grep -q "^ALGO = All" "$d/INCAR"; then
+      # Davidson breakdown (typically overlapping atoms): one retry with the all-band CG solver, original kept as INCAR.orig.
+      cp "$d/INCAR" "$d/INCAR.orig"; mv "$d/vasp.out" "$d/vasp.out.davidson"; sed -i 's/^ALGO = .*/ALGO = All/' "$d/INCAR"
+      ( cd "$d" && timeout "${VASP_TIMEOUT:-3000}" srun --exclusive -N1 -n1 -c7 --gpus=1 --gpu-bind=closest "${VASP_BIN}" > vasp.out 2>&1 )
+      rc=$?
+    fi
     if [[ $rc -eq 0 ]] && grep -q "General timing" "$d/OUTCAR" 2>/dev/null; then touch "$d/DONE"; else echo "rc=$rc" > "$d/FAILED"; fi
     rm -rf "$d/.lock"
     echo "$(date +%T) gpu${gpu} $(basename "$d") rc=$rc"
