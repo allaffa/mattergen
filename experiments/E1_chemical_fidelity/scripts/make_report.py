@@ -154,13 +154,13 @@ def main():
              "- Sample index: `analysis/sample_manifest_primary.csv|jsonl` (no mask) and `analysis/sample_manifest_masked.csv|jsonl` (element mask) (column `structure_path`, `structure_frame`, `raw_path`, `raw_index`; paths are relative to the experiment directory).\n")
 
     L.append("## 11. LaTeX-ready results paragraph (measured values only)\n")
+    (root / "reports").mkdir(exist_ok=True)
     for tag, ptxt in paras:
         L.append(f"**{tag}**\n\n```latex\n{ptxt}\n```\n")
-        (root / "reports" / f"E1_results_paragraph_{tag}.tex").write_text(ptxt + "\n")
+        (root / "reports" / f"{PLAN_ID}_results_paragraph_{tag}.tex").write_text(ptxt + "\n")
 
-    (root / "reports").mkdir(exist_ok=True)
-    (root / "reports" / "E1_report.md").write_text("\n".join(L) + "\n")
-    print("wrote", root / "reports" / "E1_report.md")
+    (root / "reports" / f"{PLAN_ID}_report.md").write_text("\n".join(L) + "\n")
+    print("wrote", root / "reports" / f"{PLAN_ID}_report.md")
 
 
 if __name__ == "__main__":
