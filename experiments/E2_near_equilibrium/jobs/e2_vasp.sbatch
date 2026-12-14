@@ -15,16 +15,24 @@ source /lustre/orion/lrn110/proj-shared/VASP/vasp-env.sh >/dev/null 2>&1
 export OMP_NUM_THREADS=7 OMP_PLACES=cores OMP_PROC_BIND=close MPICH_GPU_SUPPORT_ENABLED=1 OMP_TARGET_OFFLOAD=MANDATORY OMP_STACKSIZE=512M
 unset LD_PRELOAD PYTHONPATH
 echo "job=${SLURM_JOB_ID} vasp=${VASP_BIN} sha256=$(sha256sum "${VASP_BIN}" | cut -c1-16)"
+# Clear locks left by jobs that are no longer running (e.g. hit the time limit).
+running=" $(squeue -u "$USER" -h -o %i | tr '\n' ' ') "
+for l in "${DFT_ROOT}"/*/*/*/.lock; do
+  [[ -d "$l" ]] || continue
+  j=$(cat "$l/job" 2>/dev/null || echo none)
+  [[ "$running" == *" $j "* ]] || { rm -rf "$l"; echo "cleared stale lock $(dirname "$l") (job $j)"; }
+done
 worker() {
   local gpu=$1
   for inc in $(ls -d "${DFT_ROOT}"/*/*/*/INCAR 2>/dev/null | awk -v g="${gpu}" '{print (NR*7919+g*104729)%1000003, $0}' | sort -n | cut -d" " -f2); do
     d=$(dirname "$inc")
     [[ -e "$d/DONE" || -e "$d/FAILED" ]] && continue
     mkdir "$d/.lock" 2>/dev/null || continue
+    echo "${SLURM_JOB_ID}" > "$d/.lock/job"
     ( cd "$d" && timeout "${VASP_TIMEOUT:-3000}" srun --exclusive -N1 -n1 -c7 --gpus=1 --gpu-bind=closest "${VASP_BIN}" > vasp.out 2>&1 )
     rc=$?
     if [[ $rc -eq 0 ]] && grep -q "General timing" "$d/OUTCAR" 2>/dev/null; then touch "$d/DONE"; else echo "rc=$rc" > "$d/FAILED"; fi
-    rmdir "$d/.lock"
+    rm -rf "$d/.lock"
     echo "$(date +%T) gpu${gpu} $(basename "$d") rc=$rc"
   done
 }
