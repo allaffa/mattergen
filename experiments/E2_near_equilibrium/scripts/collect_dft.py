@@ -55,7 +55,7 @@ def main():
     if not fs or "dft_force_rms" not in dft:
         return
     ml = pd.concat([pd.read_csv(f) for f in fs])
-    ml = ml[ml.sample_id.isin(dft.sample_id) & (ml.status == "ok")]
+    ml = ml[ml.sample_id.isin(dft.sample_id) & (ml.status == "ok") & ml.finite.astype(bool)]
     j = ml.merge(dft[dft.dft_status == "ok"][["sample_id", "dft_force_rms", "dft_energy_per_atom"]], on="sample_id")
     ens = j.groupby(["sample_id", "campaign", "system_id"]).agg(force_rms=("force_rms", "median"), dft_force_rms=("dft_force_rms", "first"),
                                                                dft_energy_per_atom=("dft_energy_per_atom", "first")).reset_index()

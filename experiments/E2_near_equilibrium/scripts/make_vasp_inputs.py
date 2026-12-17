@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -63,13 +64,15 @@ def write_inputs(atoms, d: Path, sample_id: str) -> dict:
     inc = incar_for(at.get_chemical_symbols())
     if inc["ISPIN"] == 2:
         inc["MAGMOM"] = " ".join(f"{sum(1 for s in at.get_chemical_symbols() if s == el)}*{MAGNETIC.get(el, 0.0)}" for el in order)
-    (d / "INCAR").write_text("".join(f"{k} = {v}\n" for k, v in inc.items()))
     pots = [potcar_for(el) for el in order]
     with open(d / "POTCAR", "wb") as f:
         for p in pots:
             f.write(p.read_bytes())
     meta = {"sample_id": sample_id, "elements": order, "potcars": [p.parent.name for p in pots], "incar": inc, "num_atoms": len(at)}
     json.dump(meta, open(d / "meta.json", "w"), indent=1)
+    # INCAR marks a complete input set (skipped on rerun, picked up by e2_vasp.sbatch), so it is published last.
+    (d / "INCAR.tmp").write_text("".join(f"{k} = {v}\n" for k, v in inc.items()))
+    os.replace(d / "INCAR.tmp", d / "INCAR")
     return meta
 
 
