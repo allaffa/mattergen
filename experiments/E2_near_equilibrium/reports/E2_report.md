@@ -87,6 +87,46 @@ Per-model pooled medians (robustness to the choice of MLIP):
 | C2 ChemForceGen, no force conditioning     |         19.478 |         1.656 |             0.220 |
 | C3-low ChemForceGen, force_rms = 0.01 eV/Å |         17.922 |         2.184 |             0.052 |
 
+Ensemble-median RMS force (eV/Å) by shortest interatomic distance:
+
+| shortest distance   |   C1 MatterGen: n |   C2 ChemForceGen, no force conditioning: n |   C3-low ChemForceGen, force_rms = 0.01 eV/Å: n |   C1 MatterGen: median |   C2 ChemForceGen, no force conditioning: median |   C3-low ChemForceGen, force_rms = 0.01 eV/Å: median |
+|:--------------------|------------------:|--------------------------------------------:|------------------------------------------------:|-----------------------:|-------------------------------------------------:|-----------------------------------------------------:|
+| < 1.0 Å             |                34 |                                         880 |                                             210 |                   0.41 |                                           107.84 |                                               141.86 |
+| 1.0–1.5 Å           |                31 |                                         903 |                                             363 |                   0.84 |                                            24.34 |                                                10.46 |
+| 1.5–2.0 Å           |              1686 |                                         672 |                                            1132 |                   0.25 |                                             9.82 |                                                 0.98 |
+| > 2.0 Å             |              2249 |                                        1545 |                                            2295 |                   0.13 |                                             2.39 |                                                 0.45 |
+
+Sensitivity analysis: structures with shortest distance ≥ 1.5 Å only (no new computation; the primary analysis keeps all structures):
+
+| campaign                                   |    n |   median |   frac_le_0_5 |
+|:-------------------------------------------|-----:|---------:|--------------:|
+| C1 MatterGen                               | 3935 |    0.175 |         0.906 |
+| C2 ChemForceGen, no force conditioning     | 2217 |    3.422 |         0.023 |
+| C3-low ChemForceGen, force_rms = 0.01 eV/Å | 3427 |    0.572 |         0.448 |
+
+## 4b. Checkpoint choice
+
+ChemForceGen checkpoints at epochs 47, 71 (used in E1/E2) and 94 (continuation run, 23 further epochs) on the same 1,000 seeds (batch 0 of every system), 20-MLIP ensemble median:
+
+| campaign           | epoch   |    n |   median |   frac_le_0.5 |   frac_gt_5 |   frac_dmin_lt_1.5 |
+|:-------------------|:--------|-----:|---------:|--------------:|------------:|-------------------:|
+| C1 MatterGen       | -       | 1000 |    0.170 |         0.904 |       0.000 |              0.013 |
+| C2 (no force)      | 47      | 1000 |   16.469 |         0.018 |       0.691 |              0.514 |
+| C2 (no force)      | 71      | 1000 |   10.742 |         0.014 |       0.665 |              0.453 |
+| C2 (no force)      | 94      | 1000 |   12.857 |         0.020 |       0.690 |              0.501 |
+| C3-low (0.01 eV/Å) | 47      | 1000 |    1.911 |         0.242 |       0.407 |              0.367 |
+| C3-low (0.01 eV/Å) | 71      | 1000 |    0.652 |         0.397 |       0.141 |              0.142 |
+| C3-low (0.01 eV/Å) | 94      | 1000 |    0.741 |         0.357 |       0.176 |              0.149 |
+
+Seed-paired change between checkpoints (median log10 force ratio, bootstrap 95% CI):
+
+| campaign           |   from_epoch |   to_epoch |   n_paired |   median_log10_ratio |   ci_lo |   ci_hi |   median_force_factor |   frac_seeds_lower |
+|:-------------------|-------------:|-----------:|-----------:|---------------------:|--------:|--------:|----------------------:|-------------------:|
+| C2 (no force)      |           47 |         71 |       1000 |               -0.075 |  -0.114 |  -0.032 |                 0.842 |              0.548 |
+| C2 (no force)      |           71 |         94 |       1000 |                0.034 |  -0.021 |   0.080 |                 1.081 |              0.481 |
+| C3-low (0.01 eV/Å) |           47 |         71 |       1000 |               -0.369 |  -0.430 |  -0.296 |                 0.428 |              0.688 |
+| C3-low (0.01 eV/Å) |           71 |         94 |       1000 |                0.030 |  -0.012 |   0.075 |                 1.072 |              0.481 |
+
 ## 5. DFT subset (VASP 6.6.1, PBE, single point)
 
 25 structures per (campaign, system), drawn at random (seeded) among structurally valid, chemically exact samples (`configs/dft_subset.csv`).
@@ -145,7 +185,17 @@ Failed DFT calculations (6): E1-C2b-M1-00318, E1-C2b-M1-00251, E1-C2b-M8-00200, 
 
 ## 7. Interpretation
 
-_not yet written_
+E2 asks whether ChemForceGen keeps MatterGen's ability to generate near-equilibrium configurations, and whether low-force conditioning closes the gap. All statements below refer to the tables in Sections 3–5 (20-MLIP ensemble median for 12,000 structures; VASP PBE single points for 592 of them). The E2 specification received was truncated before its analysis section, so the comparison criteria used here (median RMS force, fractions below fixed thresholds, seed-matched ratios) are the ones listed in Section 6.
+
+**Without force conditioning (C2), ChemForceGen does not reproduce MatterGen's near-equilibrium output.** Its median RMS force is about 55 times MatterGen's, consistently across all eight systems, all 20 MLIPs and the DFT subset. Part of this is expected: MatterGen was trained on relaxed structures, whereas ChemForceGen without a force condition samples the OMat24 distribution, which is mostly far from equilibrium. C2 is, however, also 5–44 times above the median OMat24 force of the same systems (seven systems; Nb–Ta–V–Hf–Zr–Ti is absent from OMat24), so it is less physical than its own training data. The excess is concentrated in structures with overlapping atoms (45% of C2 structures have two atoms closer than 1.5 Å, against 1.6% for MatterGen), but it persists among structures without close contacts.
+
+**Low-force conditioning (C3-low, 0.01 eV/Å) moves generation strongly toward equilibrium but does not reach MatterGen.** The median force drops about 14-fold relative to C2, and in five of the seven OMat24 systems it falls below the median OMat24 force. It remains about four times above MatterGen, with the gap significant in every system. The requested value lies below 99.997% of OMat24 configurations (4.3 standard deviations below the mean of the model's force scaler), so the residual gap is consistent with conditioning outside the training distribution rather than with the conditioning signal being ignored.
+
+**The gap is not a training-length problem.** Between epochs 47 and 71 the C3-low median force fell almost threefold; the 23 further epochs to epoch 94 lowered the validation loss by 1.8% but left the generated forces unchanged within noise (Section 4b). Epoch 71 was therefore kept for all experiments, and epoch 94 is retained as a reference.
+
+**The MLIP results are reliable for this comparison.** The ensemble median agrees with DFT with Spearman ρ = 0.995 and a median force ratio of 0.995; every individual MLIP gives the same campaign ranking.
+
+Caveats: (i) the forces are single points on the generated geometries, with no relaxation, as E2 asks; (ii) the DFT subset is drawn from chemically exact structures and is therefore conditional on chemistry, while the MLIP statistics cover all samples; (iii) excluding close contacts is reported as a sensitivity analysis only and does not change the ranking; (iv) MatterGen and ChemForceGen differ in training data and procedure, so the differences cannot be attributed to the force-conditioning pathway alone.
 
 ## 8. Figures
 

@@ -53,6 +53,22 @@ def main():
         q = g.groupby("campaign").agg(vol_per_atom=("vol_per_atom", "median"), dmin_median=("dmin", "median"),
                                       frac_dmin_lt_1A=("dmin", lambda v: (v < 1.0).mean())).reset_index()
         L.append("## 4. Geometry\n\n" + md(q.assign(campaign=q.campaign.map(CAMPS))) + "\n")
+        e = pd.read_csv(an / "mlip_ensemble_force_rms.csv").merge(g[["sample_id", "dmin"]], on="sample_id")
+        e["shortest distance"] = pd.cut(e.dmin, [0, 1.0, 1.5, 2.0, 100], labels=["< 1.0 Å", "1.0–1.5 Å", "1.5–2.0 Å", "> 2.0 Å"])
+        b = e.groupby(["shortest distance", "campaign"], observed=True).force_rms.agg(n="count", median="median").unstack("campaign")
+        b.columns = [f"{CAMPS[c]}: {s}" for s, c in b.columns]
+        L.append("Ensemble-median RMS force (eV/Å) by shortest interatomic distance:\n\n" + md(b.reset_index(), ".2f") + "\n")
+        x = e[e.dmin >= 1.5].groupby("campaign").force_rms.agg(n="count", median="median", frac_le_0_5=lambda v: (v <= 0.5).mean()).reset_index()
+        L.append("Sensitivity analysis: structures with shortest distance ≥ 1.5 Å only (no new computation; the primary analysis keeps all structures):\n\n"
+                 + md(x.assign(campaign=x.campaign.map(CAMPS))) + "\n")
+
+    ec = an / "epoch_check_summary.csv"
+    if ec.exists():
+        L.append("## 4b. Checkpoint choice\n\nChemForceGen checkpoints at epochs 47, 71 (used in E1/E2) and 94 (continuation run, 23 further epochs) on the same "
+                 "1,000 seeds (batch 0 of every system), 20-MLIP ensemble median:\n\n" + md(pd.read_csv(ec)) + "\n")
+        pp = an / "epoch_check_pairs.csv"
+        if pp.exists():
+            L.append("Seed-paired change between checkpoints (median log10 force ratio, bootstrap 95% CI):\n\n" + md(pd.read_csv(pp)) + "\n")
 
     L.append("## 5. DFT subset (VASP 6.6.1, PBE, single point)\n")
     dft = pd.read_csv(an / "dft_results.csv")
