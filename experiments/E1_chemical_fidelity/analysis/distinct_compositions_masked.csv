@@ -1,0 +1,17 @@
+campaign,system_id,n_evaluable,n_distinct_reduced_formulas,n_distinct_exact_system_reduced_formulas
+C1_mattergen,M1,500,116,114
+C1_mattergen,M2,500,44,35
+C1_mattergen,M3,500,376,246
+C1_mattergen,M4,500,30,28
+C1_mattergen,M5,500,83,76
+C1_mattergen,M6,500,23,22
+C1_mattergen,M7,500,82,81
+C1_mattergen,M8,500,40,39
+C2_chemforcegen,M1,500,184,182
+C2_chemforcegen,M2,500,70,66
+C2_chemforcegen,M3,500,337,269
+C2_chemforcegen,M4,500,34,33
+C2_chemforcegen,M5,500,156,156
+C2_chemforcegen,M6,500,32,31
+C2_chemforcegen,M7,500,146,146
+C2_chemforcegen,M8,500,48,48

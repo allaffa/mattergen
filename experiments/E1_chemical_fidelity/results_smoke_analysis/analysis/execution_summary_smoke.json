@@ -1,0 +1,41 @@
+{
+ "n_batches": 16,
+ "n_batches_failed": 0,
+ "n_attempt_records": 16,
+ "n_attempt_errors": 0,
+ "attempt_errors": [],
+ "job_ids": [
+  "6162516"
+ ],
+ "gpus": [
+  "AMD Instinct MI250X"
+ ],
+ "torch": [
+  "2.10.0+rocm7.1"
+ ],
+ "python": [
+  "3.12.16"
+ ],
+ "facility": [
+  "OLCF Frontier"
+ ],
+ "batch_sizes": [
+  5
+ ],
+ "total_sampling_wall_s": 1575.4208738803864,
+ "max_peak_gpu_mem_gib": 0.7121429443359375,
+ "per_campaign_wall_s": {
+  "C1_mattergen": 805.8880200386047,
+  "C2_chemforcegen": 769.5328538417816
+ },
+ "sampling_config_ids": [
+  "873b25ac6607"
+ ],
+ "audit": {
+  "n_rows": 80,
+  "n_expected": 80,
+  "duplicates": 0,
+  "missing": 0,
+  "unexpected": 0
+ }
+}

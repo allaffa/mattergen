@@ -1,0 +1,65 @@
+{
+ "experiment_id": "E2_near_equilibrium",
+ "plan_id": "E2",
+ "base_seed": 20261211,
+ "n_samples_per_system": 500,
+ "batch_size": 125,
+ "max_attempts_per_batch": 3,
+ "atom_counts": {
+  "source_dataset": "OMat24-v2",
+  "stats_file": "dataset_statistics/omat24_chemsys_stats.json",
+  "max_atoms": 20,
+  "min_atoms": "n_elements",
+  "min_support_count": 100,
+  "fallback_order": [
+   "exact_system",
+   "superset_systems",
+   "global_omat24"
+  ]
+ },
+ "sampling": {
+  "N": 1000,
+  "n_steps_corrector": 1,
+  "guidance_scale": 2.0,
+  "sampling_config_dir": "sampling_conf",
+  "sampling_config_name": "default",
+  "precision": "float32",
+  "record_trajectories": false
+ },
+ "models": {
+  "mattergen_chemical_system": {
+   "model_path": "experiments/E1_chemical_fidelity/checkpoints/mattergen_chemical_system",
+   "load_epoch": "last",
+   "source": "huggingface microsoft/mattergen checkpoints/chemical_system/checkpoints/last.ckpt",
+   "source_lfs_oid_sha256": "4ad21d977c2b776a31c92498c4d1c88d3e1e286deeb941e997af8e082310b80e",
+   "conditioning_fields_trained": [
+    "chemical_system"
+   ]
+  },
+  "chemforcegen": {
+   "model_path": "experiments/E1_chemical_fidelity/checkpoints/chemforcegen",
+   "load_epoch": "last",
+   "source": "outputs/chain-5999486/checkpoints/last.ckpt (Frontier job chain 5999486, epoch 71 completed)",
+   "conditioning_fields_trained": [
+    "chemical_system",
+    "force_rms"
+   ]
+  }
+ },
+ "campaigns": {
+  "C3low_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.01
+   },
+   "element_mask": false,
+   "role": "primary",
+   "note": "C3-low: force_rms = 0.01 eV/Angstrom; first subset of the E3 C3 campaign. Plan (atom counts, seeds) identical to E1."
+  }
+ }
+}
