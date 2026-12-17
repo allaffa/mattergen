@@ -1,0 +1,66 @@
+{
+ "experiment_id": "E2_near_equilibrium",
+ "plan_id": "E2EP94",
+ "base_seed": 20261211,
+ "n_samples_per_system": 500,
+ "batch_size": 125,
+ "max_attempts_per_batch": 3,
+ "atom_counts": {
+  "source_dataset": "OMat24-v2",
+  "stats_file": "dataset_statistics/omat24_chemsys_stats.json",
+  "max_atoms": 20,
+  "min_atoms": "n_elements",
+  "min_support_count": 100,
+  "fallback_order": [
+   "exact_system",
+   "superset_systems",
+   "global_omat24"
+  ]
+ },
+ "sampling": {
+  "N": 1000,
+  "n_steps_corrector": 1,
+  "guidance_scale": 2.0,
+  "sampling_config_dir": "sampling_conf",
+  "sampling_config_name": "default",
+  "precision": "float32",
+  "record_trajectories": false
+ },
+ "models": {
+  "chemforcegen_ep94": {
+   "model_path": "experiments/E2_near_equilibrium/checkpoints/chemforcegen_ep94",
+   "load_epoch": "last",
+   "source": "/lustre/orion/lrn110/world-shared/mlupopa/MatterGen/mattergen/outputs/chain-5999486-cont/checkpoints/94-35.88.ckpt",
+   "conditioning_fields_trained": [
+    "chemical_system",
+    "force_rms"
+   ]
+  }
+ },
+ "campaigns": {
+  "C2ep94_chemforcegen_nomask": {
+   "properties": [
+    "chemical_system"
+   ],
+   "disabled_fields": [
+    "force_rms"
+   ],
+   "element_mask": false,
+   "role": "epoch_check",
+   "model": "chemforcegen_ep94"
+  },
+  "C3lowep94_chemforcegen_nomask": {
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "element_mask": false,
+   "role": "epoch_check",
+   "model": "chemforcegen_ep94",
+   "property_values": {
+    "force_rms": 0.01
+   }
+  }
+ }
+}
