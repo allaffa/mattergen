@@ -31,7 +31,9 @@ def save(fig, name):
 def main():
     an = E2_ROOT / "analysis"
     ens = pd.read_csv(an / "mlip_ensemble_force_rms.csv")
-    bins = np.logspace(-3, 3, 61)
+    f = ens.force_rms.clip(1e-3)
+    bins = np.logspace(-3, np.ceil(np.log10(f.max()) * 10) / 10 + 0.1, 61)
+    assert ((f >= bins[0]) & (f <= bins[-1])).all()
 
     fig, ax = plt.subplots(figsize=(6, 3.6))
     for c, lab, col in CAMPS:
