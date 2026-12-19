@@ -1,0 +1,24 @@
+# Inorganic foundation MLIPs (matsim-agents catalogue, mace-torch 0.3.16 / fairchem-core 2.25.0).
+# Weights: /lustre/orion/lrn110/proj-shared/models/artifacts/{mace/<model>.model, uma/<model>/}
+# MACE-OFF/OMOL/Polar/ANI-CC (molecular) are excluded: inorganic crystals are outside their training domain.
+models:
+  mace-mp-0-small:      {backend: mace, model: small}
+  mace-mp-0-medium:     {backend: mace, model: medium}
+  mace-mp-0-large:      {backend: mace, model: large}
+  mace-mp-0b-small:     {backend: mace, model: small-0b}
+  mace-mp-0b-medium:    {backend: mace, model: medium-0b}
+  mace-mp-0b2-small:    {backend: mace, model: small-0b2}
+  mace-mp-0b2-medium:   {backend: mace, model: medium-0b2}
+  mace-mp-0b2-large:    {backend: mace, model: large-0b2}
+  mace-mp-0b3-medium:   {backend: mace, model: medium-0b3}
+  mace-mpa-0-medium:    {backend: mace, model: medium-mpa-0}
+  mace-omat-0-small:    {backend: mace, model: small-omat-0}
+  mace-omat-0-medium:   {backend: mace, model: medium-omat-0}
+  mace-matpes-pbe-0:    {backend: mace, model: mace-matpes-pbe-0}
+  mace-matpes-r2scan-0: {backend: mace, model: mace-matpes-r2scan-0}
+  mace-mh-0-omat:       {backend: mace, model: mh-0, head: omat_pbe}
+  mace-mh-1-omat:       {backend: mace, model: mh-1, head: omat_pbe}
+  uma-s-1p1-omat:       {backend: uma, model: uma-s-1p1, task: omat}
+  uma-s-1p2-omat:       {backend: uma, model: uma-s-1p2, task: omat}
+  uma-s-1p2p1-omat:     {backend: uma, model: uma-s-1p2p1, task: omat}
+  uma-m-1p1-omat:       {backend: uma, model: uma-m-1p1, task: omat}

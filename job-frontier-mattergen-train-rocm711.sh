@@ -79,6 +79,7 @@ if [[ -n "${OUTPUT_DIR:-}" ]]; then
 fi
 
 if [[ "${RESUBMITS_LEFT}" -gt 0 ]]; then
+    export TRAIN_OVERRIDES RESUBMITS_LEFT OUTPUT_DIR CHECKPOINT_PATH RESET_SCHEDULERS
     next_job=$(cd "${REPO_ROOT}" && sbatch --parsable \
         --dependency="afterany:${SLURM_JOB_ID}" \
         --export=ALL,RESUBMITS_LEFT=$((RESUBMITS_LEFT - 1)),RESET_SCHEDULERS=0,OUTPUT_DIR="${OUTPUT_DIR}",CHECKPOINT_PATH="${CHECKPOINT_PATH}" \
@@ -86,9 +87,9 @@ if [[ "${RESUBMITS_LEFT}" -gt 0 ]]; then
     echo "Queued follow-up job ${next_job} (resubmits left after it: $((RESUBMITS_LEFT - 1)))"
 fi
 
-EXTRA_ARGS=""
+EXTRA_ARGS="${TRAIN_OVERRIDES:-}"
 if [[ "${RESET_SCHEDULERS}" == "1" ]]; then
-    EXTRA_ARGS="native_trainer.restore_scheduler_states=false"
+    EXTRA_ARGS="${EXTRA_ARGS} native_trainer.restore_scheduler_states=false"
 fi
 
 echo "git_commit=$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || echo unknown)"
