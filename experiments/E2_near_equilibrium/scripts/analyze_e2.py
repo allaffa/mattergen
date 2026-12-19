@@ -36,7 +36,8 @@ def expected_manifest_ids(manifests: list[Path], campaigns: set[str]) -> dict[st
     expected = {}
     for manifest in manifests:
         m = pd.read_csv(manifest, keep_default_na=False, na_values=[""])
-        m = m[m.campaign.isin(campaigns) & (m.generation_status == "success") & m.structure_path.astype(bool)]
+        m = m[m.campaign.isin(campaigns) & (m.generation_status == "success")
+              & m.structure_path.notna() & (m.structure_frame >= 0)]
         for campaign, g in m.groupby("campaign"):
             expected.setdefault(campaign, set()).update(g.sample_id)
     return expected
