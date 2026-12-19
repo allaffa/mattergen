@@ -79,9 +79,10 @@ if [[ -n "${OUTPUT_DIR:-}" ]]; then
 fi
 
 if [[ "${RESUBMITS_LEFT}" -gt 0 ]]; then
+    export TRAIN_OVERRIDES RESUBMITS_LEFT OUTPUT_DIR CHECKPOINT_PATH RESET_SCHEDULERS
     next_job=$(cd "${REPO_ROOT}" && sbatch --parsable \
         --dependency="afterany:${SLURM_JOB_ID}" \
-        --export=ALL,RESUBMITS_LEFT=$((RESUBMITS_LEFT - 1)),RESET_SCHEDULERS=0,OUTPUT_DIR="${OUTPUT_DIR}",CHECKPOINT_PATH="${CHECKPOINT_PATH}",TRAIN_OVERRIDES="${TRAIN_OVERRIDES:-}" \
+        --export=ALL,RESUBMITS_LEFT=$((RESUBMITS_LEFT - 1)),RESET_SCHEDULERS=0,OUTPUT_DIR="${OUTPUT_DIR}",CHECKPOINT_PATH="${CHECKPOINT_PATH}" \
         "${REPO_ROOT}/job-frontier-mattergen-train-rocm711.sh")
     echo "Queued follow-up job ${next_job} (resubmits left after it: $((RESUBMITS_LEFT - 1)))"
 fi

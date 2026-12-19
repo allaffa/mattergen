@@ -45,3 +45,24 @@ def test_vasp_queue_race():
 
     r = subprocess.run(["bash", str(E2 / "tests" / "test_vasp_queue.sh")], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_epoch_check_rejects_partial_and_missing_ensembles(monkeypatch):
+    import importlib.util
+    import pandas as pd
+
+    spec = importlib.util.spec_from_file_location("epoch_check", E2 / "scripts" / "epoch_check.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    ens = pd.DataFrame([{"sample_id": "S-0", "campaign": "C2", "n_mlip": 19},
+                        {"sample_id": "S-1", "campaign": "C2", "n_mlip": 20}])
+    with pytest.raises(RuntimeError, match="incomplete MLIP ensemble"):
+        m.validate_ensemble_coverage(ens, {"C2": {"S-0", "S-1", "S-2"}})
+
+
+def test_training_followup_preserves_comma_overrides():
+    s = (E2.parents[1] / "job-frontier-mattergen-train-rocm711.sh").read_text()
+    followup = s[s.index("if [[ \"${RESUBMITS_LEFT}\" -gt 0 ]]"):s.index("EXTRA_ARGS=")]
+    assert "export TRAIN_OVERRIDES" in followup
+    assert 'TRAIN_OVERRIDES="${TRAIN_OVERRIDES:-}"' not in followup
+    assert '"--export=ALL"' not in followup

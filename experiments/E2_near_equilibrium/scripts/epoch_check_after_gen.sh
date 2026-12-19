@@ -32,6 +32,6 @@ ids=$(BACKEND=mace MODELS=${MACE} MANIFESTS=${E2}/analysis/sample_manifest_${TAG
 for m in uma-s-1p1-omat uma-s-1p2-omat uma-s-1p2p1-omat uma-m-1p1-omat; do
   ids+=:$(BACKEND=uma MODELS=${m} MANIFESTS=${E2}/analysis/sample_manifest_${TAG}.csv ROOTS=${E2} OUT=${E2}/results/mlip_${TAG} sbatch --parsable -J e2-${TAG}-${m} -t 00:45:00 jobs/e2_mlip.sbatch)
 done
-sbatch --parsable -A LRN110 -p batch -N 1 -t 00:30:00 -J e2-${TAG}-compare -o ${E2}/logs/epoch_check-%j.out --dependency=afterany:${ids} \
+sbatch --parsable -A LRN110 -p batch -N 1 -t 00:30:00 -J e2-${TAG}-compare -o ${E2}/logs/epoch_check-%j.out --dependency=afterok:${ids} \
   --wrap "cd ${E2} && source ${E1}/scripts/env.sh >/dev/null 2>&1 && python scripts/epoch_check.py"
 echo "submitted MLIP ${ids}"

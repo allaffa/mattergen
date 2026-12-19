@@ -40,6 +40,19 @@ def campaign_epoch(c: str) -> int | None:
     return int(m.group(2)) if m else None
 
 
+def validate_ensemble_coverage(ens: pd.DataFrame, expected: dict[str, set[str]], n_mlip: int = N_MLIP) -> None:
+    incomplete = []
+    for campaign, ids in sorted(expected.items()):
+        g = ens[ens.campaign == campaign].set_index("sample_id")
+        missing = ids - set(g.index)
+        short = set(g.index[g.n_mlip < n_mlip])
+        extra = set(g.index[g.n_mlip > n_mlip])
+        if missing or short or extra:
+            incomplete.append((campaign, len(missing), len(short), len(extra)))
+    if incomplete:
+        raise RuntimeError(f"incomplete MLIP ensemble coverage; expected {n_mlip} models/sample: {incomplete}")
+
+
 def main():
     ml = pd.concat([pd.read_csv(f) for f in glob.glob(str(E2 / "results" / "mlip*" / "*" / "*" / "*" / "*.csv"))
                     if "mlip_smoke" not in f], ignore_index=True)
@@ -47,9 +60,15 @@ def main():
     ml = ml[ml.sample_id.str[-5:].astype(int) < 125]
     ml["seed_key"] = ml.system_id + "-" + ml.sample_id.str[-5:]
     ens = ml.groupby(["sample_id", "seed_key", "campaign", "system_id"]).agg(force_rms=("force_rms", "median"), n_mlip=("model", "nunique")).reset_index()
-    incomplete = ens[(ens.n_mlip < N_MLIP) & (ens.campaign != REF)].campaign.unique()
-    if len(incomplete):
-        print("WARNING: fewer than", N_MLIP, "MLIPs for some samples of", list(incomplete))
+    expected = {}
+    for man in [E2.parent / "E1_chemical_fidelity" / "analysis" / "sample_manifest_primary.csv", *sorted((E2 / "analysis").glob("sample_manifest_ep*.csv"))]:
+        if not man.exists():
+            continue
+        m = pd.read_csv(man, keep_default_na=False, na_values=[""])
+        m = m[m.sample_id.str[-5:].astype(int) < 125]
+        expected.update({c: set(g.sample_id) for c, g in m.groupby("campaign")})
+    selected = {REF, *BASE.values(), *(c for c in ml.campaign.unique() if campaign_epoch(c) is not None)}
+    validate_ensemble_coverage(ens, {c: ids for c, ids in expected.items() if c in selected})
     geo = [pd.read_csv(E2 / "analysis" / "geometry_descriptors.csv")[["sample_id", "dmin"]]]
     for man in sorted((E2 / "analysis").glob("sample_manifest_ep*.csv")):
         cache = man.with_name(man.name.replace("sample_manifest_", "dmin_"))
