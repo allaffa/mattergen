@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
 
 E2_ROOT = Path(__file__).resolve().parents[1]
 CAMPS = {"C1b_mattergen_nomask": "C1 MatterGen", "C2b_chemforcegen_nomask": "C2 ChemForceGen (no force)",
@@ -25,6 +26,35 @@ PAIRS = (("C2b_chemforcegen_nomask", "C1b_mattergen_nomask"), ("C3low_chemforceg
 def load_mlip(root: Path) -> pd.DataFrame:
     fs = glob.glob(str(root / "*" / "*" / "*" / "*.csv"))
     return pd.concat([pd.read_csv(f) for f in fs], ignore_index=True) if fs else pd.DataFrame()
+
+
+def configured_models() -> set[str]:
+    return set(yaml.safe_load(open(E2_ROOT / "configs" / "mlip_models.yaml"))["models"])
+
+
+def expected_manifest_ids(manifests: list[Path], campaigns: set[str]) -> dict[str, set[str]]:
+    expected = {}
+    for manifest in manifests:
+        m = pd.read_csv(manifest, keep_default_na=False, na_values=[""])
+        m = m[m.campaign.isin(campaigns) & (m.generation_status == "success") & m.structure_path.astype(bool)]
+        for campaign, g in m.groupby("campaign"):
+            expected.setdefault(campaign, set()).update(g.sample_id)
+    return expected
+
+
+def validate_ensemble_coverage(ml: pd.DataFrame, expected_ids: dict[str, set[str]], models: set[str], label: str) -> None:
+    problems = []
+    ok = ml[(ml.status == "ok") & ml.finite.astype(bool)]
+    for campaign, ids in sorted(expected_ids.items()):
+        g = ok[ok.campaign == campaign]
+        actual = set(g.sample_id)
+        missing = ids - actual
+        extra_models = set(g.model) - models
+        short = {sid: sorted(models - set(x.model)) for sid, x in g.groupby("sample_id") if set(x.model) != models}
+        if missing or extra_models or short:
+            problems.append((campaign, len(missing), sorted(extra_models), len(short)))
+    if problems:
+        raise RuntimeError(f"{label}: incomplete MLIP ensembles (campaign, missing samples, extra models, short samples): {problems}")
 
 
 def boot_median_diff(a: np.ndarray, b: np.ndarray, n: int, rng) -> tuple[float, float]:
@@ -53,6 +83,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     d = load_mlip(Path(args.mlip_root))
     d = d[d.campaign.isin(CAMPS)]
+    manifests = [E2_ROOT.parent / "E1_chemical_fidelity" / "analysis" / "sample_manifest_primary.csv",
+                 E2_ROOT / "analysis" / "sample_manifest_c3low.csv"]
+    expected = expected_manifest_ids(manifests, set(CAMPS))
+    validate_ensemble_coverage(d, expected, configured_models(), "E2 MLIP analysis")
     ok = d[(d.status == "ok") & d.finite.astype(bool)]
     status = d.groupby(["model", "campaign"]).status.value_counts().unstack(fill_value=0)
     status.to_csv(out / "mlip_status.csv")

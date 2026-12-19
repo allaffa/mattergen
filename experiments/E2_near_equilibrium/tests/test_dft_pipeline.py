@@ -66,3 +66,35 @@ def test_training_followup_preserves_comma_overrides():
     assert "export TRAIN_OVERRIDES" in followup
     assert 'TRAIN_OVERRIDES="${TRAIN_OVERRIDES:-}"' not in followup
     assert '"--export=ALL"' not in followup
+
+
+def test_analysis_rejects_incomplete_ensemble():
+    import importlib.util
+    import pandas as pd
+
+    spec = importlib.util.spec_from_file_location("analyze_e2", E2 / "scripts" / "analyze_e2.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    data = pd.DataFrame([{"campaign": "C1", "sample_id": "S-0", "model": "a", "status": "ok", "finite": True},
+                         {"campaign": "C1", "sample_id": "S-1", "model": "a", "status": "ok", "finite": True}])
+    with pytest.raises(RuntimeError, match="E2 MLIP analysis"):
+        m.validate_ensemble_coverage(data, {"C1": {"S-0", "S-1"}}, {"a", "b"}, "E2 MLIP analysis")
+
+
+def test_epoch_manifest_list_includes_c3low_baseline():
+    s = (E2 / "scripts" / "epoch_check.py").read_text()
+    assert 'sample_manifest_c3low.csv' in s
+
+
+def test_finalize_fails_fast():
+    s = (E2 / "scripts" / "finalize.sh").read_text()
+    assert s.splitlines()[2] == "set -euo pipefail"
+
+
+def test_training_followup_uses_command_environment_for_counters():
+    s = (E2.parents[1] / "job-frontier-mattergen-train-rocm711.sh").read_text()
+    followup = s[s.index("if [[ \"${RESUBMITS_LEFT}\" -gt 0 ]]" ) : s.index("EXTRA_ARGS=")]
+    assert 'export TRAIN_OVERRIDES OUTPUT_DIR CHECKPOINT_PATH' in followup
+    assert 'RESUBMITS_LEFT=$((RESUBMITS_LEFT - 1)) RESET_SCHEDULERS=0' in followup
+    assert "--export=ALL,RESUBMITS_LEFT" not in followup
+    assert "--export=ALL" in followup
