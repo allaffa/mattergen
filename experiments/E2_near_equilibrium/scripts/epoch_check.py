@@ -61,7 +61,9 @@ def main():
     ml["seed_key"] = ml.system_id + "-" + ml.sample_id.str[-5:]
     ens = ml.groupby(["sample_id", "seed_key", "campaign", "system_id"]).agg(force_rms=("force_rms", "median"), n_mlip=("model", "nunique")).reset_index()
     expected = {}
-    for man in [E2.parent / "E1_chemical_fidelity" / "analysis" / "sample_manifest_primary.csv", *sorted((E2 / "analysis").glob("sample_manifest_ep*.csv"))]:
+    for man in [E2.parent / "E1_chemical_fidelity" / "analysis" / "sample_manifest_primary.csv",
+                E2 / "analysis" / "sample_manifest_c3low.csv",
+                *sorted((E2 / "analysis").glob("sample_manifest_ep*.csv"))]:
         if not man.exists():
             continue
         m = pd.read_csv(man, keep_default_na=False, na_values=[""])
