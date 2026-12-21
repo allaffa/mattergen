@@ -1,0 +1,72 @@
+# E3 force-conditioned generation: master configuration.
+# Same sampler, checkpoint, seeds and atom-count policy as E1/E2 (matched design).
+experiment_id: E3_force_validation
+plan_id: E3                       # prefix of sample identifiers (new campaigns)
+base_seed: 20261211               # identical to E1/E2: matched initial realisations
+n_samples_per_system: 500
+batch_size: 125
+max_attempts_per_batch: 3
+
+atom_counts:
+  source_dataset: OMat24-v2
+  stats_file: dataset_statistics/omat24_chemsys_stats.json
+  max_atoms: 20
+  min_atoms: n_elements
+  min_support_count: 100
+  fallback_order: [exact_system, superset_systems, global_omat24]
+
+sampling:
+  N: 1000
+  n_steps_corrector: 1
+  guidance_scale: 2.0             # identical to E1/E2 across all force targets
+  sampling_config_dir: sampling_conf
+  sampling_config_name: default
+  precision: float32
+  record_trajectories: false
+
+models:
+  chemforcegen:
+    model_path: experiments/E1_chemical_fidelity/checkpoints/chemforcegen
+    load_epoch: last
+    source: "outputs/chain-5999486/checkpoints/last.ckpt (Frontier job chain 5999486, epoch 71 completed)"
+    conditioning_fields_trained: [chemical_system, force_rms]
+
+campaigns:
+  # 0.01 eV/Angstrom: generated in E2 (same campaign definition). Not regenerated here;
+  # E3 analysis reads results from experiments/E2_near_equilibrium/results/C3low_chemforcegen_nomask.
+  C3low_chemforcegen_nomask:
+    model: chemforcegen
+    properties: [chemical_system, force_rms]
+    disabled_fields: []
+    property_values: {force_rms: 0.01}
+    element_mask: false
+    role: primary
+    reused_from: experiments/E2_near_equilibrium/results/C3low_chemforcegen_nomask
+  C3f010_chemforcegen_nomask:
+    model: chemforcegen
+    properties: [chemical_system, force_rms]
+    disabled_fields: []
+    property_values: {force_rms: 0.10}
+    element_mask: false
+    role: primary
+  C3f050_chemforcegen_nomask:
+    model: chemforcegen
+    properties: [chemical_system, force_rms]
+    disabled_fields: []
+    property_values: {force_rms: 0.50}
+    element_mask: false
+    role: primary
+  C3f100_chemforcegen_nomask:
+    model: chemforcegen
+    properties: [chemical_system, force_rms]
+    disabled_fields: []
+    property_values: {force_rms: 1.00}
+    element_mask: false
+    role: primary
+  C3f200_chemforcegen_nomask:
+    model: chemforcegen
+    properties: [chemical_system, force_rms]
+    disabled_fields: []
+    property_values: {force_rms: 2.00}
+    element_mask: false
+    role: primary

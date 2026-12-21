@@ -1,0 +1,71 @@
+#!/bin/bash
+#PBS -N e1-gen
+#PBS -A HydraGNN
+#PBS -q prod
+#PBS -l select=1
+#PBS -l place=scatter
+#PBS -l walltime=02:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+#
+# Aurora (PBS) version of e1_generate.sbatch: 12 independent workers per node, one per XPU tile.
+# Each rank pulls (campaign, system, batch) work units from the shared queue under RESULTS_ROOT.
+# Re-submitting resumes: committed batches are skipped, stale claims are taken over.
+#
+# Submit from the repository root. E3 (force-controlled generation) example:
+#   E3=$PWD/experiments/E3_force_validation
+#   qsub -l select=2 -o $E3/logs/ \
+#     -v PLAN_CONFIG=$E3/configs/plan_config_E3.json,PLAN_CSV=$E3/configs/sample_plan_E3.csv,RESULTS_ROOT=$E3/results,CAMPAIGNS=C3f010_chemforcegen_nomask:C3f050_chemforcegen_nomask:C3f100_chemforcegen_nomask:C3f200_chemforcegen_nomask \
+#     experiments/E1_chemical_fidelity/jobs/e1_generate_aurora.pbs
+# List variables (CAMPAIGNS, SYSTEMS) may use ':' or ' ' as separator, because qsub -v splits on ','.
+#
+# Environment overrides:
+#   E1_SYSTEM_SET (E1 = M1-M8, used by E3; OOD = O/I sets), WORK, CAMPAIGNS, PLAN_CONFIG, PLAN_CSV, RESULTS_ROOT, SYSTEMS, RETRY_FAILED=1, STALE_SECONDS, MATTERGEN_VENV
+set -euo pipefail
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+E1_ROOT="${E1_ROOT:-${REPO_ROOT}/experiments/E1_chemical_fidelity}"
+set +u
+source "${E1_ROOT}/scripts/env_aurora.sh"
+set -u
+
+export E1_SYSTEM_SET="${E1_SYSTEM_SET:-E1}"
+CAMPAIGNS="${CAMPAIGNS:-C1_mattergen,C2_chemforcegen}"
+if [[ "${E1_SYSTEM_SET}" == "E1" ]]; then
+  WORK="${WORK:-${E1_ROOT}}"; DEFAULT_SYSTEMS="M1,M2,M3,M4,M5,M6,M7,M8"
+else
+  WORK="${WORK:-${E1_ROOT}/ood}"; DEFAULT_SYSTEMS="O1,O2,O3,O4,O5,O6,O7,O8,I1,I2,I3,I4"
+fi
+PLAN_CONFIG="${PLAN_CONFIG:-${WORK}/configs/plan_config_${E1_SYSTEM_SET}.json}"
+PLAN_CSV="${PLAN_CSV:-${WORK}/configs/sample_plan_${E1_SYSTEM_SET}.csv}"
+RESULTS_ROOT="${RESULTS_ROOT:-${WORK}/results}"
+SYSTEMS="${SYSTEMS:-${DEFAULT_SYSTEMS}}"
+STALE_SECONDS="${STALE_SECONDS:-1800}"
+CAMPAIGNS="$(echo "${CAMPAIGNS}" | tr ': ' ',,')"
+SYSTEMS="$(echo "${SYSTEMS}" | tr ': ' ',,')"
+EXTRA=""
+[[ "${RETRY_FAILED:-0}" == "1" ]] && EXTRA="--retry-failed"
+
+NNODES=$(wc -l < "${PBS_NODEFILE}")
+NRANKS_PER_NODE=12
+NTOTRANKS=$((NNODES * NRANKS_PER_NODE))
+JOB_ID="${PBS_JOBID%%.*}"
+CPU_BIND="list:1-8:9-16:17-24:25-32:33-40:41-48:53-60:61-68:69-76:77-84:85-92:93-100"
+GPU_BIND="list:0:1:2:3:4:5:6:7:8:9:10:11"
+export OMP_NUM_THREADS=8
+
+mkdir -p "${RESULTS_ROOT}/_provenance"
+echo "PBS_JOBID=${PBS_JOBID} nodes=${NNODES} ranks=${NTOTRANKS}"
+echo "campaigns=${CAMPAIGNS} systems=${SYSTEMS} results=${RESULTS_ROOT}"
+echo "git_commit=$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || echo unknown)"
+echo "$(date -Is) job ${PBS_JOBID} nodes=${NNODES} ntasks=${NTOTRANKS} campaigns=${CAMPAIGNS}" >> "${RESULTS_ROOT}/_provenance/jobs.log"
+
+# Workers are independent: a failing rank must not abort the others, so do not let mpiexec's exit code kill the job.
+mpiexec -n "${NTOTRANKS}" --ppn "${NRANKS_PER_NODE}" --cpu-bind="${CPU_BIND}" --gpu-bind="${GPU_BIND}" \
+  bash -c '
+    export MPLCONFIGDIR="/tmp/${USER}/mpl-e1-'"${JOB_ID}"'-${PALS_LOCAL_RANKID}"
+    mkdir -p "$MPLCONFIGDIR"
+    exec python '"${E1_ROOT}"'/scripts/run_generation.py \
+      --plan-config '"${PLAN_CONFIG}"' --plan-csv '"${PLAN_CSV}"' --results-root '"${RESULTS_ROOT}"' \
+      --campaigns '"${CAMPAIGNS}"' --systems '"${SYSTEMS}"' \
+      --worker-index ${PALS_RANKID} --num-workers '"${NTOTRANKS}"' --stale-seconds '"${STALE_SECONDS}"' '"${EXTRA}"'
+  ' || echo "mpiexec exited with status $? (independent workers; check per-batch logs)"
