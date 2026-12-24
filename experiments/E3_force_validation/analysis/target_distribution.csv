@@ -1,0 +1,6 @@
+campaign,target_force_rms,z_log10_force_rms,train_fraction_at_or_below,n_train_e3_systems_at_or_below,distribution_class
+C3low_chemforcegen_nomask,0.01,-4.293799924308183,3.1909890820746164e-05,1,out-of-distribution
+C3f010_chemforcegen_nomask,0.1,-2.2403051534299423,0.027468833539854666,401,in-distribution
+C3f050_chemforcegen_nomask,0.5,-0.8049739045251862,0.16788542225023229,2423,in-distribution
+C3f100_chemforcegen_nomask,1.0,-0.18681038255170138,0.4256935791587112,5248,in-distribution
+C3f200_chemforcegen_nomask,2.0,0.4313531394217835,0.6926566932054534,9393,in-distribution

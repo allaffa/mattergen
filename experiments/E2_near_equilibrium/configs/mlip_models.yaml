@@ -18,7 +18,7 @@ models:
   mace-matpes-r2scan-0: {backend: mace, model: mace-matpes-r2scan-0}
   mace-mh-0-omat:       {backend: mace, model: mh-0, head: omat_pbe}
   mace-mh-1-omat:       {backend: mace, model: mh-1, head: omat_pbe}
-  uma-s-1p1-omat:       {backend: uma, model: uma-s-1p1, task: omat}
-  uma-s-1p2-omat:       {backend: uma, model: uma-s-1p2, task: omat}
-  uma-s-1p2p1-omat:     {backend: uma, model: uma-s-1p2p1, task: omat}
-  uma-m-1p1-omat:       {backend: uma, model: uma-m-1p1, task: omat}
+  uma-s-1p1-omat:       {backend: uma, model: uma-s-1p1, task: omat, inference_settings: multigpu, inference_settings_xpu: default}
+  uma-s-1p2-omat:       {backend: uma, model: uma-s-1p2, task: omat, inference_settings: multigpu, inference_settings_xpu: default}
+  uma-s-1p2p1-omat:     {backend: uma, model: uma-s-1p2p1, task: omat, inference_settings: multigpu, inference_settings_xpu: default}
+  uma-m-1p1-omat:       {backend: uma, model: uma-m-1p1, task: omat, inference_settings: multigpu, inference_settings_xpu: default}

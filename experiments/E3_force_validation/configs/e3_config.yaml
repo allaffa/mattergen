@@ -32,6 +32,9 @@ models:
     conditioning_fields_trained: [chemical_system, force_rms]
 
 campaigns:
+  # OUT-OF-DISTRIBUTION EVALUATION: 0.01 eV/Angstrom is 4.3 standard deviations below the training mean of
+  # log10(force_rms) and below 99.99% of OMat24. It tests extrapolation; report it separately from the other targets
+  # (classification rule and numbers: analysis/target_distribution.csv, written by scripts/analyze_e3.py).
   # 0.01 eV/Angstrom: generated in E2 (same campaign definition). Not regenerated here;
   # E3 analysis reads results from experiments/E2_near_equilibrium/results/C3low_chemforcegen_nomask.
   C3low_chemforcegen_nomask:

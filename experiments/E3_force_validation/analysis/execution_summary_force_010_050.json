@@ -1,0 +1,88 @@
+{
+ "n_batches": 64,
+ "n_batches_failed": 0,
+ "n_attempt_records": 69,
+ "n_attempt_errors": 5,
+ "attempt_errors": [
+  {
+   "campaign": "C3f010_chemforcegen_nomask",
+   "system_id": "M4",
+   "batch_index": 3,
+   "attempt": 1,
+   "error": "FileExistsError: Batch already exists, refusing to overwrite: /lus/flare/projects/HydraGNN/mlupopa/mattergen/experiments/E3_force_validation/results/C3f010_chemforcegen_nomask/M4_Si-C/batches/batch_0003",
+   "job_id": "9254648.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov"
+  },
+  {
+   "campaign": "C3f010_chemforcegen_nomask",
+   "system_id": "M4",
+   "batch_index": 3,
+   "attempt": 2,
+   "error": "FileExistsError: Batch already exists, refusing to overwrite: /lus/flare/projects/HydraGNN/mlupopa/mattergen/experiments/E3_force_validation/results/C3f010_chemforcegen_nomask/M4_Si-C/batches/batch_0003",
+   "job_id": "9254648.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov"
+  },
+  {
+   "campaign": "C3f010_chemforcegen_nomask",
+   "system_id": "M4",
+   "batch_index": 2,
+   "attempt": 1,
+   "error": "FileExistsError: Batch already exists, refusing to overwrite: /lus/flare/projects/HydraGNN/mlupopa/mattergen/experiments/E3_force_validation/results/C3f010_chemforcegen_nomask/M4_Si-C/batches/batch_0002",
+   "job_id": "9254648.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov"
+  },
+  {
+   "campaign": "C3f050_chemforcegen_nomask",
+   "system_id": "M4",
+   "batch_index": 3,
+   "attempt": 1,
+   "error": "FileExistsError: Batch already exists, refusing to overwrite: /lus/flare/projects/HydraGNN/mlupopa/mattergen/experiments/E3_force_validation/results/C3f050_chemforcegen_nomask/M4_Si-C/batches/batch_0003",
+   "job_id": "9254648.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov"
+  },
+  {
+   "campaign": "C3f050_chemforcegen_nomask",
+   "system_id": "M4",
+   "batch_index": 3,
+   "attempt": 2,
+   "error": "FileExistsError: Batch already exists, refusing to overwrite: /lus/flare/projects/HydraGNN/mlupopa/mattergen/experiments/E3_force_validation/results/C3f050_chemforcegen_nomask/M4_Si-C/batches/batch_0003",
+   "job_id": "9254648.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov"
+  }
+ ],
+ "job_ids": [
+  "",
+  "9245476.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov",
+  "9247117.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov",
+  "9253540.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov",
+  "9253906.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov",
+  "9254648.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov",
+  "9254870.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov"
+ ],
+ "gpus": [
+  "Intel(R) Data Center GPU Max 1550"
+ ],
+ "torch": [
+  "2.13.0a0+gitcf30153"
+ ],
+ "python": [
+  "3.12.12"
+ ],
+ "facility": [
+  "ALCF Aurora"
+ ],
+ "batch_sizes": [
+  125
+ ],
+ "total_sampling_wall_s": 130910.03352117538,
+ "max_peak_gpu_mem_gib": 10.387067317962646,
+ "per_campaign_wall_s": {
+  "C3f010_chemforcegen_nomask": 65638.31222844124,
+  "C3f050_chemforcegen_nomask": 65271.721292734146
+ },
+ "sampling_config_ids": [
+  "65635b639e15"
+ ],
+ "audit": {
+  "n_rows": 8000,
+  "n_expected": 8000,
+  "duplicates": 0,
+  "missing": 0,
+  "unexpected": 0
+ }
+}

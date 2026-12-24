@@ -1,0 +1,17 @@
+campaign,system_id,n_evaluable,n_distinct_reduced_formulas,n_distinct_exact_system_reduced_formulas
+C3f100_chemforcegen_nomask,M1,500,155,150
+C3f100_chemforcegen_nomask,M2,500,85,77
+C3f100_chemforcegen_nomask,M3,500,432,123
+C3f100_chemforcegen_nomask,M4,500,43,36
+C3f100_chemforcegen_nomask,M5,500,182,169
+C3f100_chemforcegen_nomask,M6,500,30,29
+C3f100_chemforcegen_nomask,M7,500,131,126
+C3f100_chemforcegen_nomask,M8,500,53,46
+C3f200_chemforcegen_nomask,M1,500,189,175
+C3f200_chemforcegen_nomask,M2,500,80,70
+C3f200_chemforcegen_nomask,M3,500,448,91
+C3f200_chemforcegen_nomask,M4,500,38,33
+C3f200_chemforcegen_nomask,M5,500,168,153
+C3f200_chemforcegen_nomask,M6,500,32,28
+C3f200_chemforcegen_nomask,M7,500,162,150
+C3f200_chemforcegen_nomask,M8,500,47,44
