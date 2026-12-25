@@ -167,7 +167,7 @@ class CampaignRuntime:
             properties_to_condition_on={"chemical_system": "placeholder"},
             batch_size=batch_size,
             num_batches=1,
-            diffusion_guidance_factor=float(s["guidance_scale"]),
+            diffusion_guidance_factor=float(c.get("guidance_scale", s["guidance_scale"])),  # a campaign may override it
             sampling_config_path=(REPO_ROOT / s["sampling_config_dir"]).resolve(),
             sampling_config_name=s["sampling_config_name"],
             sampling_config_overrides=sampling_overrides,

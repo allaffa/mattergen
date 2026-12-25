@@ -154,11 +154,11 @@ Force statistics cover all structures with MLIPs and a random subset with DFT (S
 
 VASP 6.6.1 single points on the unrelaxed structures: 25 per system and target, drawn at random among chemically exact, structurally valid samples. **The settings are those of OMat24, the data the model was trained on**, generated with the OMat24 authors' own input set (`OMat24StaticSet`): spin-polarised PBE, 520 eV, tetrahedron smearing (ISMEAR=-5), Gamma-centred grids with 64 k-points per Å⁻³. OMat24 adds a Hubbard U only to oxides and fluorides of Co, Cr, Fe, Mn, Mo, Ni, V and W, so none applies here, and it has no dispersion correction. The POTCARs are identical to the OMat24 release except Cs_sv (PBE.64 instead of PBE.54).
 
-The 0.01 eV/Å row is the E2 subset, computed on Frontier with the E2 settings (see the sensitivity below). MLIP columns use the same structures as DFT, so both differ from the full-sample values in Section 4. Unconverged and failed calculations are excluded from the force statistics.
+The 0.01 eV/Å structures are the DFT subset of E2, generated on Frontier and recomputed here with the same settings as the other targets. MLIP columns use the same structures as DFT, so both differ from the full-sample values in Section 4. Unconverged and failed calculations are excluded from the force statistics.
 
 |   target_force_rms |   calculations |   converged |   DFT median force |   DFT median log error |   MLIP median log error |   DFT within 2x (%) |   MLIP within 2x (%) |   MLIP/DFT median ratio |   MLIP vs DFT RMSE (dex) |
 |-------------------:|---------------:|------------:|-------------------:|-----------------------:|------------------------:|--------------------:|---------------------:|------------------------:|-------------------------:|
-|               0.01 |            200 |         199 |               0.70 |                   1.84 |                    1.83 |                0.00 |                 0.00 |                    0.99 |                     0.08 |
+|               0.01 |            200 |         198 |               0.72 |                   1.86 |                    1.83 |                0.00 |                 0.00 |                    0.98 |                     0.09 |
 |               0.10 |            200 |         200 |               1.01 |                   1.00 |                    0.99 |                5.50 |                 6.00 |                    0.98 |                     0.06 |
 |               0.50 |            200 |         200 |               1.36 |                   0.43 |                    0.42 |               39.00 |                40.50 |                    0.98 |                     0.04 |
 |               1.00 |            200 |         200 |               2.49 |                   0.40 |                    0.39 |               40.50 |                39.50 |                    1.00 |                     0.05 |
@@ -166,7 +166,7 @@ The 0.01 eV/Å row is the E2 subset, computed on Frontier with the E2 settings (
 
 ### Sensitivity to the DFT settings
 
-E2 used non-spin-polarised PBE with Gaussian or Methfessel-Paxton smearing. On 238 structures computed with both settings, switching to the OMat24 settings changes the force RMS by 1.3% (median), 6.0% (90th percentile) and 0.448 dex at most. A factor of 2 is 0.301 dex.
+E2 used non-spin-polarised PBE with Gaussian or Methfessel-Paxton smearing. On 436 structures computed with both settings, switching to the OMat24 settings changes the force RMS by 1.7% (median), 11.1% (90th percentile) and 0.448 dex at most. A factor of 2 is 0.301 dex.
 
 Convergence of the E2 settings, changing one setting at a time on three random structures (at most 12 atoms) per system:
 
@@ -180,7 +180,21 @@ Convergence of the E2 settings, changing one setting at a time on three random s
 
 With cutoff, k-points, projection and SCF all tightened together, the force RMS changes by 0.2% (median) and 0.028 dex at most (24 structures).
 
-## 9. Figures
+## 9. Guidance scale
+
+Test of whether the overshoot comes from the classifier-free guidance scale, without retraining: 1,000 structures per scale and in-distribution target, on the same seeds as the production run (batch 0 of every system). Forces are the median of four OMat24-trained MLIPs (UMA-S-1.2, UMA-S-1.2.1, MACE-OMAT-0 small and medium), so values differ slightly from Section 4. A structure that cannot be evaluated counts as a miss.
+
+| guidance scale    |   within 2x at 0.1 eV/Å (%) |   within 2x at 0.5 eV/Å (%) |   within 2x at 1 eV/Å (%) |   within 2x at 2 eV/Å (%) |   all targets (%) |   median log error |   exact chemistry (%) |   exact chemistry and within 2x (%) |
+|:------------------|----------------------------:|----------------------------:|--------------------------:|--------------------------:|------------------:|-------------------:|----------------------:|------------------------------------:|
+| 1                 |                        5.50 |                       32.90 |                     35.20 |                     33.60 |             26.80 |               0.66 |                 80.92 |                               20.28 |
+| 1.5               |                        7.90 |                       37.70 |                     38.30 |                     31.90 |             28.95 |               0.61 |                 90.90 |                               26.15 |
+| 2 (used in E1-E3) |                        8.50 |                       38.70 |                     43.40 |                     32.20 |             30.70 |               0.59 |                 90.67 |                               28.05 |
+| 3                 |                        7.00 |                       29.70 |                     41.80 |                     30.50 |             27.25 |               0.71 |                 88.58 |                               25.47 |
+| 4                 |                        4.70 |                       26.30 |                     35.60 |                     34.60 |             25.30 |               0.79 |                 87.75 |                               23.20 |
+
+**No tested scale improves on 2.0.** Paired by seed over all targets, the log error is significantly larger at scale 1, 3, 4 and significantly smaller at none. Guidance acts on the chemical system and the force target together: exact chemistry is highest at scale 1.5 (91%) and lowest at 1 (81%). The overshoot is therefore not an artefact of the guidance setting used in E1-E3; a scale acting on the force target alone was not tested.
+
+## 10. Figures
 
 - `figures/E3-A_force_response.png`
 - `figures/E3-B_force_response_by_system.png`
@@ -189,3 +203,4 @@ With cutoff, k-points, projection and SCF all tightened together, the force RMS 
 - `figures/E3-E_chemical_fidelity.png`
 - `figures/E3-F_log_error.png`
 - `figures/E3-G_cross_target.png`
+- `figures/E3-H_guidance_scale.png`

@@ -20,12 +20,12 @@ def markdown(df: pd.DataFrame, fmt: str = ".3f") -> str:
     return df.to_markdown(index=False, floatfmt=fmt)
 
 
-def settings_sensitivity(analysis: Path, results: pd.DataFrame) -> list[str]:
+def settings_sensitivity(analysis: Path, results: pd.DataFrame, e2_low: pd.DataFrame) -> list[str]:
     """How much the DFT settings change the force RMS: OMat24 vs E2 settings, and convergence of the E2 settings."""
     lines = ["### Sensitivity to the DFT settings", ""]
     e2_path, convergence_path = analysis / "dft_results_e2_settings.csv", analysis / "dft_convergence.csv"
     if e2_path.exists():
-        both = results[results.dft_status == "ok"].merge(pd.read_csv(e2_path).query("dft_status == 'ok'"), on="sample_id", suffixes=("", "_e2"))
+        both = results[results.dft_status == "ok"].merge(pd.concat([pd.read_csv(e2_path), e2_low]).query("dft_status == 'ok'"), on="sample_id", suffixes=("", "_e2"))
         change = np.log10(both.dft_force_rms / both.dft_force_rms_e2).abs()
         lines += [
             f"E2 used non-spin-polarised PBE with Gaussian or Methfessel-Paxton smearing. On {len(both)} structures computed with both "
@@ -58,10 +58,10 @@ def dft_section(analysis: Path) -> tuple[list[str], bool]:
         return [], False
     e2 = E3_ROOT.parent / "E2_near_equilibrium" / "analysis"
     low = "C3low_chemforcegen_nomask"
-    results = pd.concat([pd.read_csv(path), pd.read_csv(e2 / "dft_results.csv").query("campaign == @low")], ignore_index=True)
+    results = pd.read_csv(path)
     if (results.dft_status == "pending").any():
         return [], False
-    pairs = pd.concat([pd.read_csv(analysis / "mlip_vs_dft_pairs.csv"), pd.read_csv(e2 / "mlip_vs_dft_pairs.csv").query("campaign == @low")])
+    pairs = pd.read_csv(analysis / "mlip_vs_dft_pairs.csv")
     pairs = pairs[pairs.model == "ensemble-median"]
     target = pd.read_csv(analysis / "target_distribution.csv").set_index("campaign").target_force_rms
     rows = []
@@ -85,14 +85,53 @@ def dft_section(analysis: Path) -> tuple[list[str], bool]:
         "Co, Cr, Fe, Mn, Mo, Ni, V and W, so none applies here, and it has no dispersion correction. The POTCARs are identical "
         "to the OMat24 release except Cs_sv (PBE.64 instead of PBE.54).",
         "",
-        "The 0.01 eV/Å row is the E2 subset, computed on Frontier with the E2 settings (see the sensitivity below). MLIP columns "
+        "The 0.01 eV/Å structures are the DFT subset of E2, generated on Frontier and recomputed here with the same settings as "
+        "the other targets. MLIP columns "
         "use the same structures as DFT, so both differ from the full-sample values in Section 4. Unconverged and failed "
         "calculations are excluded from the force statistics.",
         "",
         markdown(pd.DataFrame(rows), ".2f"),
         "",
-        *settings_sensitivity(analysis, results),
+        *settings_sensitivity(analysis, results, pd.read_csv(e2 / "dft_results.csv").query("campaign == @low")),
     ], True
+
+
+def guidance_section(analysis: Path) -> list[str]:
+    path = analysis / "guidance_sweep.csv"
+    if not path.exists():
+        return []
+    d = pd.read_csv(path)
+    pooled = d[d.target_force_rms == "all"].set_index("guidance_scale")
+    others = pooled.drop(index=2.0)
+    worse = others[others.change_ci_lo > 0].index
+    better = others[others.change_ci_hi < 0].index
+    per_target = (100 * d[d.target_force_rms != "all"].pivot(index="guidance_scale", columns="target_force_rms", values="frac_within_2x"))
+    table = pd.DataFrame({
+        "guidance scale": [f"{s:g}" + (" (used in E1-E3)" if s == 2.0 else "") for s in pooled.index],
+        **{f"within 2x at {float(t):g} eV/Å (%)": per_target[t].to_numpy() for t in per_target.columns},
+        "all targets (%)": 100 * pooled.frac_within_2x.to_numpy(), "median log error": pooled.median_log_error.to_numpy(),
+        "exact chemistry (%)": 100 * pooled.frac_exact_chemistry.to_numpy(),
+        "exact chemistry and within 2x (%)": 100 * pooled.frac_exact_and_within_2x.to_numpy(),
+    })
+    names = lambda index: ", ".join(f"{s:g}" for s in index) or "none"
+    return [
+        "## 9. Guidance scale",
+        "",
+        "Test of whether the overshoot comes from the classifier-free guidance scale, without retraining: 1,000 structures per "
+        "scale and in-distribution target, on the same seeds as the production run (batch 0 of every system). Forces are the "
+        "median of four OMat24-trained MLIPs (UMA-S-1.2, UMA-S-1.2.1, MACE-OMAT-0 small and medium), so values differ slightly "
+        "from Section 4. A structure that cannot be evaluated counts as a miss.",
+        "",
+        markdown(table, ".2f"),
+        "",
+        f"**{'No tested scale improves on 2.0.' if better.empty else 'Scales better than 2.0: ' + names(better) + '.'}** Paired by seed over all targets, the log error is significantly larger at scale "
+        f"{names(worse)} and significantly smaller at {names(better)}. Guidance acts on the chemical system and the force target "
+        f"together: exact chemistry is highest at scale {pooled.frac_exact_chemistry.idxmax():g} "
+        f"({100 * pooled.frac_exact_chemistry.max():.0f}%) and lowest at {pooled.frac_exact_chemistry.idxmin():g} "
+        f"({100 * pooled.frac_exact_chemistry.min():.0f}%). The overshoot is therefore not an artefact of the guidance "
+        "setting used in E1-E3; a scale acting on the force target alone was not tested.",
+        "",
+    ]
 
 
 def main() -> None:
@@ -288,7 +327,8 @@ def main() -> None:
         "as equilibration or phase stability.",
         "",
         *dft_text,
-        f"## {9 if has_dft else 8}. Figures",
+        *(guidance := guidance_section(analysis) if has_dft else []),
+        f"## {8 + has_dft + bool(guidance)}. Figures",
         "",
     ]
     text += [f"- `figures/{path.name}`" for path in sorted((E3_ROOT / "figures").glob("*.png"))]

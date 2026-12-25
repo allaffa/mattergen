@@ -175,6 +175,25 @@ def main() -> None:
     ax.set_title("Structures within 2× of the target (%); boxes: own target", fontsize=9)
     save(fig, "E3-G_cross_target")
 
+    sweep_path = analysis / "guidance_sweep.csv"
+    if sweep_path.exists():
+        sweep = pd.read_csv(sweep_path)
+        fig, (left, right) = plt.subplots(1, 2, figsize=(9.5, 3.8), sharex=True)
+        for (target, rows), color in zip(sweep[sweep.target_force_rms != "all"].groupby("target_force_rms"), COLORS[1:]):
+            left.plot(rows.guidance_scale, 100 * rows.frac_within_2x, "o-", color=color, ms=4, label=f"target {float(target):g} eV/Å")
+        pooled = sweep[sweep.target_force_rms == "all"]
+        left.plot(pooled.guidance_scale, 100 * pooled.frac_within_2x, "k--", lw=1.5, label="all targets")
+        right.plot(pooled.guidance_scale, 100 * pooled.frac_exact_chemistry, "o-", color="#4C72B0", ms=4)
+        for ax, title in ((left, "Structures within 2× of the target (%)"), (right, "Exact requested chemistry (%)")):
+            ax.axvline(2.0, color="grey", ls=":", lw=1)
+            ax.set_title(title, fontsize=9)
+            ax.set_xlabel("Guidance scale (dotted: value used in E1–E3)")
+            ax.set_ylim(0, None)
+        left.set_ylim(0, 65)
+        left.legend(frameon=False, fontsize=7, ncol=2, loc="upper right")
+        fig.tight_layout()
+        save(fig, "E3-H_guidance_scale")
+
     print("figures written to", E3_ROOT / "figures")
 
 

@@ -14,7 +14,8 @@ REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
 E3_ROOT="${E3_ROOT:-${REPO_ROOT}/experiments/E3_force_validation}"
 MATSIM_ROOT="${MATSIM_ROOT:-/lus/flare/projects/HydraGNN/mlupopa/AgenticAI4Materials/matsim-agents}"
 BACKEND="${BACKEND:-mace}"
-MODELS="${MODELS:?Set MODELS to a comma-separated model list from mlip_models.yaml}"
+MODELS="${MODELS:?Set MODELS to a list from mlip_models.yaml, separated by : or , (qsub -v splits on commas)}"
+MODELS="${MODELS//:/,}"
 MANIFESTS="${MANIFESTS:-${E3_ROOT}/analysis/sample_manifest_force_010_050.csv:${E3_ROOT}/analysis/sample_manifest_force_100_200.csv}"
 ROOTS="${ROOTS:-${E3_ROOT}:${E3_ROOT}}"
 OUT="${OUT:-${E3_ROOT}/results/mlip}"
@@ -62,6 +63,7 @@ echo "backend=${BACKEND} models=${MODELS} out=${OUT}"
 
 EXTRA=()
 [[ -n "${MAX_UNITS:-}" ]] && EXTRA+=(--max-units "${MAX_UNITS}")
+[[ -n "${MIN_VOLUME_PER_ATOM:-}" ]] && EXTRA+=(--min-volume-per-atom "${MIN_VOLUME_PER_ATOM}")
 
 mpiexec -n "${NTOTRANKS}" --ppn "${NRANKS_PER_NODE}" \
   --cpu-bind="${CPU_BIND}" --gpu-bind="${GPU_BIND}" \
