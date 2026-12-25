@@ -18,6 +18,7 @@
 #   qsub -q debug -l select=2 -l walltime=00:30:00 job-aurora-mattergen-train.pbs
 # Options (pass with -v VAR=value,...):
 #   DATA_MODULE, CHECKPOINT_PATH, OUTPUT_DIR, RESUBMITS_LEFT, RESET_SCHEDULERS,
+#   EMPTY_CACHE_EVERY (steps between device cache releases; default 100, 0 = off),
 #   EXTRA_OVERRIDES (space-separated Hydra overrides, no commas)
 # ---------------------------------------------------------------------------
 
@@ -39,6 +40,7 @@ DATA_MODULE="${DATA_MODULE:-OMat24-v2}"
 CHECKPOINT_PATH="${CHECKPOINT_PATH:-}"
 RESUBMITS_LEFT="${RESUBMITS_LEFT:-0}"
 RESET_SCHEDULERS="${RESET_SCHEDULERS:-0}"
+EMPTY_CACHE_EVERY="${EMPTY_CACHE_EVERY:-100}"
 OUTPUT_DIR="${OUTPUT_DIR:-${REPO_ROOT}/outputs/aurora-chain-${JOB_ID}}"
 export OUTPUT_DIR
 
@@ -58,12 +60,12 @@ fi
 
 if [[ "${RESUBMITS_LEFT}" -gt 0 ]]; then
     next_job=$(qsub -W depend=afterany:"${PBS_JOBID}" \
-        -v RESUBMITS_LEFT=$((RESUBMITS_LEFT - 1)),RESET_SCHEDULERS=0,OUTPUT_DIR="${OUTPUT_DIR}",DATA_MODULE="${DATA_MODULE}",CHECKPOINT_PATH="${CHECKPOINT_PATH}",REPO_ROOT="${REPO_ROOT}",MATTERGEN_VENV="${VENV}",EXTRA_OVERRIDES="${EXTRA_OVERRIDES:-}" \
+        -v RESUBMITS_LEFT=$((RESUBMITS_LEFT - 1)),RESET_SCHEDULERS=0,OUTPUT_DIR="${OUTPUT_DIR}",DATA_MODULE="${DATA_MODULE}",CHECKPOINT_PATH="${CHECKPOINT_PATH}",REPO_ROOT="${REPO_ROOT}",MATTERGEN_VENV="${VENV}",EMPTY_CACHE_EVERY="${EMPTY_CACHE_EVERY}",EXTRA_OVERRIDES="${EXTRA_OVERRIDES:-}" \
         "${REPO_ROOT}/job-aurora-mattergen-train.pbs")
     echo "Queued follow-up job ${next_job} (resubmits left after it: $((RESUBMITS_LEFT - 1)))"
 fi
 
-EXTRA_ARGS="${EXTRA_OVERRIDES:-}"
+EXTRA_ARGS="native_trainer.empty_cache_every_n_steps=${EMPTY_CACHE_EVERY} ${EXTRA_OVERRIDES:-}"
 if [[ "${RESET_SCHEDULERS}" == "1" ]]; then
     EXTRA_ARGS="${EXTRA_ARGS} native_trainer.restore_scheduler_states=false"
 fi

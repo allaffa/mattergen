@@ -234,6 +234,13 @@ def _device_synchronize(device: torch.device) -> None:
         torch.cuda.synchronize(device)
 
 
+def _empty_device_cache(device: torch.device) -> None:
+    if device.type == "xpu":
+        torch.xpu.empty_cache()
+    elif device.type == "cuda":
+        torch.cuda.empty_cache()
+
+
 def _device_reserved_gb(device: torch.device) -> float:
     if device.type == "xpu":
         return torch.xpu.memory_reserved(device) / 2**30
@@ -806,6 +813,7 @@ def fit(
 
     best_k: list[tuple[float, Path]] = []
     step_timing_every = int(native_cfg.get("step_timing_every_n_steps", 0))
+    empty_cache_every = int(native_cfg.get("empty_cache_every_n_steps", 0))
 
     for epoch in range(start_epoch, max_epochs):
         if epoch == start_epoch:
@@ -821,6 +829,9 @@ def fit(
             # Makes sure we skip to right batch when starting from checkpoint
             if epoch == start_epoch and step_idx < resume_batch_idx:
                 continue
+
+            if empty_cache_every > 0 and step_idx % empty_cache_every == 0:
+                _empty_device_cache(device)
 
             timed = step_timing_every > 0 and step_idx % step_timing_every == 0
 
