@@ -213,6 +213,7 @@ def main() -> None:
         "",
         "_Generated from saved Aurora generation and MLIP evaluation artifacts; no values are entered by hand._",
         "",
+        (E3_ROOT.parent / "lattice_issue_notice.md").read_text(),
         "## 1. Generation integrity",
         "",
         "- 4,000 generated structures per force target (500 per chemical system).",
