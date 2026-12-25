@@ -32,4 +32,4 @@ Script: `E3_force_validation/scripts/lattice_loader_check.py`. Data: `E3_force_v
 - The distorted data probably contributes to the overlapping atoms and to the force overshoot. How much is unknown: the generated
   structures (30% within 2× for the in-distribution E3 targets) are further off than the distorted training data (66%).
 - Existing checkpoints cannot be corrected afterwards. The model has to be retrained with the corrected loader
-  (branch `fix/adios-lattice-transpose`), and E1 to E3 repeated.
+  (fixed in PR #19, commit `ff6856e`), and E1 to E3 repeated.
