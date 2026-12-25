@@ -85,18 +85,31 @@ def checkpoint_identity(model_cfg: dict, cache_dir: Path) -> dict:
     return rec
 
 
+def _accel(torch):
+    """Return the active accelerator module (torch.cuda for CUDA/ROCm, torch.xpu for Intel), or None."""
+    if torch.cuda.is_available():
+        return torch.cuda
+    if hasattr(torch, "xpu") and torch.xpu.is_available():
+        return torch.xpu
+    return None
+
+
 def env_info() -> dict:
     import torch
 
     d = {
         "hostname": socket.gethostname(), "python": platform.python_version(), "torch": torch.__version__,
         "hip": getattr(torch.version, "hip", None), "slurm_job_id": os.environ.get("SLURM_JOB_ID", ""),
+        "pbs_job_id": os.environ.get("PBS_JOBID", ""), "pals_rankid": os.environ.get("PALS_RANKID", ""),
         "slurm_procid": os.environ.get("SLURM_PROCID", ""), "slurm_nodelist": os.environ.get("SLURM_JOB_NODELIST", ""),
-        "facility": "OLCF Frontier" if "frontier" in socket.gethostname() else socket.gethostname(),
+        "facility": ("OLCF Frontier" if "frontier" in socket.gethostname()
+                     else "ALCF Aurora" if "aurora" in socket.getfqdn() + os.environ.get("PBS_JOBID", "")
+                     else socket.gethostname()),
     }
-    if torch.cuda.is_available():
-        d["gpu"] = torch.cuda.get_device_name(0)
-        d["gpu_count_visible"] = torch.cuda.device_count()
+    acc = _accel(torch)
+    if acc is not None:
+        d["gpu"] = acc.get_device_name(0)
+        d["gpu_count_visible"] = acc.device_count()
     return d
 
 
@@ -154,7 +167,7 @@ class CampaignRuntime:
             properties_to_condition_on={"chemical_system": "placeholder"},
             batch_size=batch_size,
             num_batches=1,
-            diffusion_guidance_factor=float(s["guidance_scale"]),
+            diffusion_guidance_factor=float(c.get("guidance_scale", s["guidance_scale"])),  # a campaign may override it
             sampling_config_path=(REPO_ROOT / s["sampling_config_dir"]).resolve(),
             sampling_config_name=s["sampling_config_name"],
             sampling_config_overrides=sampling_overrides,
@@ -227,9 +240,10 @@ class CampaignRuntime:
         random.seed(seed)
         np.random.seed(seed % (2**32))
         torch.manual_seed(seed)
-        if torch.cuda.is_available():
-            torch.cuda.manual_seed_all(seed)
-            torch.cuda.reset_peak_memory_stats()
+        acc = _accel(torch)
+        if acc is not None:
+            acc.manual_seed_all(seed)
+            acc.reset_peak_memory_stats()
         cond = self.conditioning_batch(sid, [r["num_atoms"] for r in plan_rows]).to(self.sampler._device)
         t0 = time.time()
         _, mean = self.sampler.sample(cond, None)  # `mean` = final denoised configuration, as in mattergen-generate
@@ -239,7 +253,7 @@ class CampaignRuntime:
         z = mean["atomic_numbers"].reshape(-1).numpy()
         frac = mean["pos"].reshape(-1, 3).numpy()
         cell = mean["cell"].reshape(-1, 3, 3).numpy()
-        peak = torch.cuda.max_memory_allocated() / 2**30 if torch.cuda.is_available() else 0.0
+        peak = acc.max_memory_allocated() / 2**30 if acc is not None else 0.0
         return n_atoms, z, frac, cell, {"sampling_wall_s": wall, "peak_gpu_mem_gib": peak}
 
 
@@ -383,16 +397,18 @@ def run_unit(rt: CampaignRuntime, cfg: dict, sid: str, b: int, plan_rows: list[d
                 res = rt.sample_batch(sid, plan_rows, seed)
                 rows, meta = write_batch(rt, sid, plan_rows, res, attempt, results_root, final_dir)
                 store.append_jsonl(log, {"campaign": rt.campaign, "system_id": sid, "batch_index": b, "attempt": attempt, "seed": seed, "status": "success",
-                                         "wall_s": time.time() - t0, "job_id": os.environ.get("SLURM_JOB_ID", ""), "host": socket.gethostname(), **meta})
+                                         "wall_s": time.time() - t0, "job_id": os.environ.get("SLURM_JOB_ID") or os.environ.get("PBS_JOBID", ""), "host": socket.gethostname(), **meta})
                 return "generated"
             except Exception as e:  # noqa: BLE001
                 last_err = f"{type(e).__name__}: {e}"[:500]
                 store.append_jsonl(log, {"campaign": rt.campaign, "system_id": sid, "batch_index": b, "attempt": attempt, "seed": seed, "status": "error",
                                          "error": last_err, "traceback": traceback.format_exc()[-3000:], "wall_s": time.time() - t0,
-                                         "job_id": os.environ.get("SLURM_JOB_ID", ""), "host": socket.gethostname()})
+                                         "job_id": os.environ.get("SLURM_JOB_ID") or os.environ.get("PBS_JOBID", ""), "host": socket.gethostname()})
                 if "conditioning field" in last_err.lower():
                     raise  # protocol violation, not a retryable software failure
-                rt.torch.cuda.empty_cache() if rt.torch.cuda.is_available() else None
+                acc = _accel(rt.torch)
+                if acc is not None:
+                    acc.empty_cache()
         write_failed_batch(rt, sid, plan_rows, last_err, int(cfg["max_attempts_per_batch"]), results_root, final_dir)
         return "failed"
     finally:

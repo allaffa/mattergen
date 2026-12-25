@@ -1,0 +1,266 @@
+{
+ "experiment_id": "E3_force_validation_guidance_sweep",
+ "plan_id": "E3G",
+ "base_seed": 20261211,
+ "n_samples_per_system": 125,
+ "batch_size": 125,
+ "max_attempts_per_batch": 3,
+ "atom_counts": {
+  "source_dataset": "OMat24-v2",
+  "stats_file": "dataset_statistics/omat24_chemsys_stats.json",
+  "max_atoms": 20,
+  "min_atoms": "n_elements",
+  "min_support_count": 100,
+  "fallback_order": [
+   "exact_system",
+   "superset_systems",
+   "global_omat24"
+  ]
+ },
+ "sampling": {
+  "N": 1000,
+  "n_steps_corrector": 1,
+  "guidance_scale": 2.0,
+  "sampling_config_dir": "sampling_conf",
+  "sampling_config_name": "default",
+  "precision": "float32",
+  "record_trajectories": false
+ },
+ "models": {
+  "chemforcegen": {
+   "model_path": "experiments/E1_chemical_fidelity/checkpoints/chemforcegen",
+   "load_epoch": "last",
+   "source": "outputs/chain-5999486/checkpoints/last.ckpt (Frontier job chain 5999486, epoch 71 completed)",
+   "conditioning_fields_trained": [
+    "chemical_system",
+    "force_rms"
+   ]
+  }
+ },
+ "campaigns": {
+  "C3f010g10_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.1
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f010_chemforcegen_nomask",
+   "guidance_scale": 1.0
+  },
+  "C3f050g10_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.5
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f050_chemforcegen_nomask",
+   "guidance_scale": 1.0
+  },
+  "C3f100g10_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 1.0
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f100_chemforcegen_nomask",
+   "guidance_scale": 1.0
+  },
+  "C3f200g10_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 2.0
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f200_chemforcegen_nomask",
+   "guidance_scale": 1.0
+  },
+  "C3f010g15_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.1
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f010_chemforcegen_nomask",
+   "guidance_scale": 1.5
+  },
+  "C3f050g15_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.5
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f050_chemforcegen_nomask",
+   "guidance_scale": 1.5
+  },
+  "C3f100g15_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 1.0
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f100_chemforcegen_nomask",
+   "guidance_scale": 1.5
+  },
+  "C3f200g15_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 2.0
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f200_chemforcegen_nomask",
+   "guidance_scale": 1.5
+  },
+  "C3f010g30_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.1
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f010_chemforcegen_nomask",
+   "guidance_scale": 3.0
+  },
+  "C3f050g30_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.5
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f050_chemforcegen_nomask",
+   "guidance_scale": 3.0
+  },
+  "C3f100g30_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 1.0
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f100_chemforcegen_nomask",
+   "guidance_scale": 3.0
+  },
+  "C3f200g30_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 2.0
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f200_chemforcegen_nomask",
+   "guidance_scale": 3.0
+  },
+  "C3f010g40_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.1
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f010_chemforcegen_nomask",
+   "guidance_scale": 4.0
+  },
+  "C3f050g40_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 0.5
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f050_chemforcegen_nomask",
+   "guidance_scale": 4.0
+  },
+  "C3f100g40_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 1.0
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f100_chemforcegen_nomask",
+   "guidance_scale": 4.0
+  },
+  "C3f200g40_chemforcegen_nomask": {
+   "model": "chemforcegen",
+   "properties": [
+    "chemical_system",
+    "force_rms"
+   ],
+   "disabled_fields": [],
+   "property_values": {
+    "force_rms": 2.0
+   },
+   "element_mask": false,
+   "role": "guidance sweep; matched to batch 0 of C3f200_chemforcegen_nomask",
+   "guidance_scale": 4.0
+  }
+ }
+}

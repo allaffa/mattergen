@@ -45,7 +45,12 @@ def build_calculator(spec: dict, device: str):
 
         refs = {k: yaml.safe_load(open(v)) for k, v in refs.items()}
         # "default" = nitro (NVIDIA-only kernels, fails on MI250X); "multigpu" = the same settings with nitro off.
-        pu = load_predict_unit(str(b / "checkpoint.pt"), device=device, inference_settings=spec.get("inference_settings", "multigpu"), **refs)
+        inference_settings = (
+            spec.get("inference_settings_xpu", "default")
+            if device == "xpu"
+            else spec.get("inference_settings", "multigpu")
+        )
+        pu = load_predict_unit(str(b / "checkpoint.pt"), device=device, inference_settings=inference_settings, **refs)
         return FAIRChemCalculator(pu, task_name=spec.get("task", "omat"))
     raise ValueError(spec["backend"])
 
@@ -85,6 +90,8 @@ def main():
     ap.add_argument("--num-workers", type=int, default=1)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--max-units", type=int, default=0)
+    ap.add_argument("--min-volume-per-atom", type=float, default=0.0,
+                    help="record structures below this volume (A^3/atom) as errors; collapsed cells can stall the neighbour search")
     args = ap.parse_args()
 
     import ase.io
@@ -118,6 +125,8 @@ def main():
             assert at.info.get("sample_id") == r["sample_id"], (sp, r["sample_id"])
             rec["num_atoms"] = len(at)
             try:
+                if at.get_volume() / len(at) < args.min_volume_per_atom:
+                    raise ValueError(f"collapsed cell: {at.get_volume() / len(at):.3g} A^3/atom")
                 rec |= evaluate(calc, at) | {"status": "ok", "error": ""}
             except Exception as e:  # noqa: BLE001 - unsupported elements etc. are recorded, not fatal
                 rec |= {"status": "error", "error": f"{type(e).__name__}: {e}"[:300]}

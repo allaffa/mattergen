@@ -1,0 +1,90 @@
+#!/bin/bash
+#PBS -N e3-mlip
+#PBS -A HydraGNN
+#PBS -q debug
+#PBS -l select=1
+#PBS -l place=scatter
+#PBS -l walltime=01:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+
+set -euo pipefail
+
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+E3_ROOT="${E3_ROOT:-${REPO_ROOT}/experiments/E3_force_validation}"
+MATSIM_ROOT="${MATSIM_ROOT:-/lus/flare/projects/HydraGNN/mlupopa/AgenticAI4Materials/matsim-agents}"
+BACKEND="${BACKEND:-mace}"
+MODELS="${MODELS:?Set MODELS to a list from mlip_models.yaml, separated by : or , (qsub -v splits on commas)}"
+MODELS="${MODELS//:/,}"
+MANIFESTS="${MANIFESTS:-${E3_ROOT}/analysis/sample_manifest_force_010_050.csv:${E3_ROOT}/analysis/sample_manifest_force_100_200.csv}"
+ROOTS="${ROOTS:-${E3_ROOT}:${E3_ROOT}}"
+OUT="${OUT:-${E3_ROOT}/results/mlip}"
+
+source "${MATSIM_ROOT}/deployments/aurora/setup/aurora-module-stack.sh"
+load_aurora_xpu_modules
+
+case "${BACKEND}" in
+  mace) VENV="${MATSIM_MACE_VENV:-${MATSIM_ROOT}/.venv-mace}" ;;
+  uma) VENV="${MATSIM_FAIRCHEM_VENV:-${MATSIM_ROOT}/.venv-uma}" ;;
+  *) echo "BACKEND must be mace or uma" >&2; exit 2 ;;
+esac
+
+export MATSIM_MODEL_ARTIFACTS_ROOT="${E3_ROOT}/mlip_artifacts"
+export PYTHONNOUSERSITE=1
+export PYTHONUNBUFFERED=1
+export PYTHONFAULTHANDLER=1
+export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
+export ZE_FLAT_DEVICE_HIERARCHY=FLAT
+unset ZE_AFFINITY_MASK
+export OMP_NUM_THREADS=8
+export MKL_NUM_THREADS=8
+
+NNODES=$(wc -l < "${PBS_NODEFILE}")
+NRANKS_PER_NODE=12
+NTOTRANKS=$((NNODES * NRANKS_PER_NODE))
+JOB_ID="${PBS_JOBID%%.*}"
+CPU_BIND="list:1-8:9-16:17-24:25-32:33-40:41-48:53-60:61-68:69-76:77-84:85-92:93-100"
+GPU_BIND="list:0:1:2:3:4:5:6:7:8:9:10:11"
+
+ARGS=()
+IFS=: read -ra MANIFEST_ARRAY <<< "${MANIFESTS}"
+IFS=: read -ra ROOT_ARRAY <<< "${ROOTS}"
+[[ "${#MANIFEST_ARRAY[@]}" -eq "${#ROOT_ARRAY[@]}" ]] || {
+  echo "MANIFESTS and ROOTS must have equal colon-separated lengths" >&2
+  exit 2
+}
+for i in "${!MANIFEST_ARRAY[@]}"; do
+  ARGS+=(--manifest "${MANIFEST_ARRAY[i]}" --root "${ROOT_ARRAY[i]}")
+done
+
+mkdir -p "${OUT}" "${E3_ROOT}/logs"
+echo "PBS_JOBID=${PBS_JOBID} nodes=${NNODES} ranks=${NTOTRANKS}"
+echo "backend=${BACKEND} models=${MODELS} out=${OUT}"
+
+EXTRA=()
+[[ -n "${MAX_UNITS:-}" ]] && EXTRA+=(--max-units "${MAX_UNITS}")
+[[ -n "${MIN_VOLUME_PER_ATOM:-}" ]] && EXTRA+=(--min-volume-per-atom "${MIN_VOLUME_PER_ATOM}")
+
+mpiexec -n "${NTOTRANKS}" --ppn "${NRANKS_PER_NODE}" \
+  --cpu-bind="${CPU_BIND}" --gpu-bind="${GPU_BIND}" \
+  bash -c '
+    export MIOPEN_USER_DB_PATH="/tmp/${USER}/miopen-e3-mlip-'"${JOB_ID}"'-${PALS_RANKID}"
+    export MIOPEN_CUSTOM_CACHE_DIR="${MIOPEN_USER_DB_PATH}"
+    mkdir -p "${MIOPEN_USER_DB_PATH}"
+    exec '"${VENV}"'/bin/python '"${REPO_ROOT}"'/experiments/E2_near_equilibrium/scripts/mlip_eval.py \
+      --models '"${MODELS}"' --out '"${OUT}"' \
+      --worker-index ${PALS_RANKID} --num-workers '"${NTOTRANKS}"' \
+      --device xpu '"${ARGS[*]}"' '"${EXTRA[*]}"'
+  '
+
+if [[ -n "${CHAIN_MODELS:-}" ]]; then
+  NEXT_MODEL="${CHAIN_MODELS%%:*}"
+  if [[ "${CHAIN_MODELS}" == *:* ]]; then
+    CHAIN_REMAINDER="${CHAIN_MODELS#*:}"
+  else
+    CHAIN_REMAINDER=""
+  fi
+  qsub -q debug -l select=1 -l walltime=00:20:00 -o "${E3_ROOT}/logs/" \
+    -v "REPO_ROOT=${REPO_ROOT},E3_ROOT=${E3_ROOT},BACKEND=${BACKEND},MODELS=${NEXT_MODEL},OUT=${OUT},CHAIN_MODELS=${CHAIN_REMAINDER},MANIFESTS=${MANIFESTS},ROOTS=${ROOTS},MAX_UNITS=${MAX_UNITS:-},MIN_VOLUME_PER_ATOM=${MIN_VOLUME_PER_ATOM:-},MATSIM_ROOT=${MATSIM_ROOT},MATSIM_MACE_VENV=${MATSIM_MACE_VENV:-},MATSIM_FAIRCHEM_VENV=${MATSIM_FAIRCHEM_VENV:-}" \
+    "${E3_ROOT}/jobs/e3_mlip_aurora.pbs"
+fi

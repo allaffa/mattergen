@@ -17,7 +17,8 @@ import numpy as np
 import pandas as pd
 
 E2_ROOT = Path(__file__).resolve().parents[1]
-POTCAR_DIR = Path("/lustre/orion/lrn110/proj-shared/VASP/potcar")
+# Frontier location by default; set VASP_POTCAR_DIR elsewhere (e3_vasp_aurora.pbs documents the Aurora one).
+POTCAR_DIR = Path(os.environ.get("VASP_POTCAR_DIR", "/lustre/orion/lrn110/proj-shared/VASP/potcar"))
 # matsim-agents vasp_io.resolve_potcar_paths preference order (first existing wins)
 POTCAR_VARIANTS = {"Ba": ["Ba_sv"], "Ca": ["Ca_sv", "Ca_pv"], "Sr": ["Sr_sv"], "K": ["K_sv", "K_pv"], "Rb": ["Rb_sv", "Rb_pv"],
                    "Cs": ["Cs_sv"], "Na": ["Na_pv"], "Li": ["Li_sv"], "Pb": ["Pb_d"], "Bi": ["Bi_d"], "In": ["In_d"], "Tl": ["Tl_d"],

@@ -1,0 +1,93 @@
+#!/bin/bash
+#PBS -N e3-vasp
+#PBS -A HydraGNN
+#PBS -q debug
+#PBS -l select=2
+#PBS -l place=scatter
+#PBS -l walltime=01:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+#
+# VASP 6.6.1 single points on Aurora: one calculation per XPU tile (1 rank x 8 threads), 12 per node.
+# Main E3 set: results/dft_omat24, with the OMat24 settings the model was trained on (scripts/make_omat24_inputs.py).
+# results/dft holds a partial set with the E2 settings, results/dft_convergence the accuracy test (scripts/dft_convergence.py).
+# Launcher logic follows E2's e2_vasp.sbatch, including the Davidson -> ALGO=All retry (original kept as INCAR.orig).
+# Resubmit to resume: directories with DONE/FAILED are skipped, interrupted ones are run again.
+#
+# Prepare the inputs once, from the repository root (POTCARs are licensed: keep DFT_ROOT private and out of git):
+#   export VASP_POTCAR_DIR=/lus/flare/projects/HydraGNN/mlupopa/AgenticAI4Materials/matsim-agents/external/vasp6/potcar
+#   python experiments/E3_force_validation/scripts/make_dft_subset.py
+#   (umask 077; python experiments/E3_force_validation/scripts/make_omat24_inputs.py)
+#
+# Environment: DFT_ROOT, WORK_LIST (file with one directory per line, run in that order), MAX_CALCS (0 = all), VASP_TIMEOUT (seconds per calculation), WALL_SECONDS (= requested walltime).
+set -uo pipefail
+umask 077
+START=$SECONDS
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+DFT_ROOT="${DFT_ROOT:-${REPO_ROOT}/experiments/E3_force_validation/results/dft_omat24}"
+MATSIM_ROOT="${MATSIM_ROOT:-/lus/flare/projects/HydraGNN/mlupopa/AgenticAI4Materials/matsim-agents}"
+MAX_CALCS="${MAX_CALCS:-0}"
+VASP_TIMEOUT="${VASP_TIMEOUT:-3000}"
+WALL_SECONDS="${WALL_SECONDS:-3600}"
+DEADLINE=$((START + WALL_SECONDS - 90))
+
+export VASP_BIN="${VASP_BIN:-/soft/applications/vasp/vasp.6.6.1/bin/vasp_std}"
+export VASP_EXPECTED_SHA256="${VASP_EXPECTED_SHA256:-3354871ac0b7a812ebe3444dbd3d5bb4176995a5c37c3859978b58b5c7b55eb6}"
+export VASP_ENV_SETUP="${MATSIM_ROOT}/deployments/aurora/setup/vasp-runtime-aurora.sh"
+source "${MATSIM_ROOT}/deployments/common/vasp-runtime.sh"
+set +e
+ulimit -s unlimited 2>/dev/null
+export OMP_NUM_THREADS=8 OMP_PLACES=cores OMP_PROC_BIND=close OMP_STACKSIZE=1G OMP_TARGET_OFFLOAD=MANDATORY
+export MPICH_GPU_SUPPORT_ENABLED=1 ONEAPI_DEVICE_SELECTOR=level_zero:gpu ZE_FLAT_DEVICE_HIERARCHY=FLAT
+unset ZE_AFFINITY_MASK
+
+CPUS=(1-8 9-16 17-24 25-32 33-40 41-48 53-60 61-68 69-76 77-84 85-92 93-100)
+mapfile -t HOSTS < <(awk 'NF && !seen[$0]++' "${PBS_NODEFILE}")
+# Fixed pseudo-random order, so that a partial run still covers every target and system.
+mapfile -t WORK < <(find "${DFT_ROOT}" -mindepth 4 -maxdepth 4 -name INCAR -printf '%h\n' | sort | awk '{print (NR*7919)%1000003, $0}' | sort -n | cut -d' ' -f2-)
+[[ -n "${WORK_LIST:-}" ]] && mapfile -t WORK < "${WORK_LIST}"
+[[ "${MAX_CALCS}" -gt 0 ]] && WORK=("${WORK[@]:0:${MAX_CALCS}}")
+echo "job=${PBS_JOBID} nodes=${#HOSTS[@]} calculations=${#WORK[@]} root=${DFT_ROOT}"
+
+run_vasp() {  # host tile dir; returns 200 if the job deadline, not VASP_TIMEOUT, ended the calculation
+  local host=$1 tile=$2 dir=$3 left=$((DEADLINE - SECONDS)) limit=${VASP_TIMEOUT} rc
+  [[ ${left} -lt 60 ]] && return 200
+  [[ ${left} -lt ${limit} ]] && limit=${left}
+  (cd "${dir}" && rm -f OUTCAR vasprun.xml && timeout --kill-after=20 "${limit}" \
+    mpiexec --hosts "${host}" -n 1 --ppn 1 --cpu-bind="list:${CPUS[tile]}" --gpu-bind="list:${tile}" "${VASP_BIN}" > vasp.out 2>&1)
+  rc=$?
+  [[ (${rc} -eq 124 || ${rc} -eq 137) && ${limit} -lt ${VASP_TIMEOUT} ]] && return 200
+  return ${rc}
+}
+
+worker() {
+  local host=$1 tile=$2 dir rc fd began
+  for dir in "${WORK[@]}"; do
+    [[ -e "${dir}/DONE" || -e "${dir}/FAILED" ]] && continue
+    exec {fd}>>"${dir}/.lock" || continue
+    if ! flock -n "${fd}" || [[ -e "${dir}/DONE" || -e "${dir}/FAILED" ]]; then exec {fd}>&-; continue; fi
+    began=${SECONDS}
+    run_vasp "${host}" "${tile}" "${dir}"; rc=$?
+    if [[ ${rc} -ne 0 && ${rc} -ne 200 ]] && grep -q "ZHEGV\|ZPOTRF\|EDDAV\|EDDDAV" "${dir}/vasp.out" && ! grep -q "^ALGO = All" "${dir}/INCAR"; then
+      # Davidson breakdown (typically overlapping atoms): one retry with the all-band solver, as in E2.
+      cp "${dir}/INCAR" "${dir}/INCAR.orig"; mv "${dir}/vasp.out" "${dir}/vasp.out.davidson"
+      sed -i 's/^ALGO = .*/ALGO = All/' "${dir}/INCAR"
+      run_vasp "${host}" "${tile}" "${dir}"; rc=$?
+    fi
+    if [[ ${rc} -eq 200 ]]; then
+      echo "deadline reached, left pending: $(basename "${dir}")"; exec {fd}>&-; return
+    elif [[ ! -s "${dir}/OUTCAR" ]]; then
+      echo "LAUNCH ERROR rc=${rc} on ${host} tile ${tile}, left pending: ${dir}"; exec {fd}>&-; return
+    elif [[ ${rc} -eq 0 ]] && grep -q "General timing" "${dir}/OUTCAR"; then
+      touch "${dir}/DONE"
+    else
+      echo "rc=${rc}" > "${dir}/FAILED"
+    fi
+    exec {fd}>&-
+    echo "$(date +%T) ${host} tile${tile} $(basename "${dir}") rc=${rc} $((SECONDS - began))s"
+  done
+}
+
+for host in "${HOSTS[@]}"; do for tile in "${!CPUS[@]}"; do worker "${host}" "${tile}" & done; done
+wait
+echo "done=$(find "${DFT_ROOT}" -name DONE | wc -l) failed=$(find "${DFT_ROOT}" -name FAILED | wc -l) total=$(find "${DFT_ROOT}" -name INCAR | wc -l)"

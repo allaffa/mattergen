@@ -130,7 +130,7 @@ def try_claim(path: Path, stale_seconds: float = 1800.0, owner: dict | None = No
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     token = uuid.uuid4().hex
-    payload = json.dumps({"host": socket.gethostname(), "pid": os.getpid(), "job_id": os.environ.get("SLURM_JOB_ID", ""),
+    payload = json.dumps({"host": socket.gethostname(), "pid": os.getpid(), "job_id": os.environ.get("SLURM_JOB_ID") or os.environ.get("PBS_JOBID", ""),
                           "token": token, **(owner or {})})
     if _create_claim(path, payload):
         return token
