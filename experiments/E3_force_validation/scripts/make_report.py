@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 E3_ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +18,81 @@ ERROR_COLUMNS = ["target_force_rms", "distribution_class", "median_log_error", "
 
 def markdown(df: pd.DataFrame, fmt: str = ".3f") -> str:
     return df.to_markdown(index=False, floatfmt=fmt)
+
+
+def settings_sensitivity(analysis: Path, results: pd.DataFrame) -> list[str]:
+    """How much the DFT settings change the force RMS: OMat24 vs E2 settings, and convergence of the E2 settings."""
+    lines = ["### Sensitivity to the DFT settings", ""]
+    e2_path, convergence_path = analysis / "dft_results_e2_settings.csv", analysis / "dft_convergence.csv"
+    if e2_path.exists():
+        both = results[results.dft_status == "ok"].merge(pd.read_csv(e2_path).query("dft_status == 'ok'"), on="sample_id", suffixes=("", "_e2"))
+        change = np.log10(both.dft_force_rms / both.dft_force_rms_e2).abs()
+        lines += [
+            f"E2 used non-spin-polarised PBE with Gaussian or Methfessel-Paxton smearing. On {len(both)} structures computed with both "
+            f"settings, switching to the OMat24 settings changes the force RMS by {100 * (10 ** change.median() - 1):.1f}% (median), "
+            f"{100 * (10 ** change.quantile(0.9) - 1):.1f}% (90th percentile) and {change.max():.3f} dex at most. A factor of 2 is 0.301 dex.",
+            "",
+        ]
+    if convergence_path.exists():
+        c = pd.read_csv(convergence_path)
+        base = c[(c.reference == "base") & (c.variant != "tight")].assign(pct=lambda t: 100 * t.relative_change.abs(), dex=lambda t: t.log10_change.abs())
+        tight = c[(c.reference == "tight") & (c.variant == "base")]
+        table = base.groupby("variant").agg(structures=("pct", "size"), median=("pct", "median"), p90=("pct", lambda v: v.quantile(0.9)), maximum=("dex", "max")).reset_index()
+        table["variant"] = table.variant.map({"cutoff": "cutoff 520 to 680 eV", "kpoints": "denser k-points (spacing 0.30 to 0.20, metals 0.20 to 0.15 Å⁻¹)",
+                                              "projection": "reciprocal-space projection (LREAL off)", "smearing": "other smearing scheme", "spin": "spin polarisation (Ti/V systems)"})
+        table.columns = ["changed setting", "structures", "median change (%)", "90th percentile (%)", "maximum (dex)"]
+        lines += [
+            "Convergence of the E2 settings, changing one setting at a time on three random structures (at most 12 atoms) per system:", "",
+            markdown(table, ".3g"), "",
+            f"With cutoff, k-points, projection and SCF all tightened together, the force RMS changes by "
+            f"{100 * tight.relative_change.abs().median():.1f}% (median) and {tight.log10_change.abs().max():.3f} dex at most "
+            f"({len(tight)} structures).", "",
+        ]
+    return lines if len(lines) > 2 else []
+
+
+def dft_section(analysis: Path) -> tuple[list[str], bool]:
+    """DFT check on a random subset of chemically exact structures. Skipped until every calculation has finished."""
+    path = analysis / "dft_results.csv"
+    if not path.exists():
+        return [], False
+    e2 = E3_ROOT.parent / "E2_near_equilibrium" / "analysis"
+    low = "C3low_chemforcegen_nomask"
+    results = pd.concat([pd.read_csv(path), pd.read_csv(e2 / "dft_results.csv").query("campaign == @low")], ignore_index=True)
+    if (results.dft_status == "pending").any():
+        return [], False
+    pairs = pd.concat([pd.read_csv(analysis / "mlip_vs_dft_pairs.csv"), pd.read_csv(e2 / "mlip_vs_dft_pairs.csv").query("campaign == @low")])
+    pairs = pairs[pairs.model == "ensemble-median"]
+    target = pd.read_csv(analysis / "target_distribution.csv").set_index("campaign").target_force_rms
+    rows = []
+    for campaign, t in target.sort_values().items():
+        g = pairs[pairs.campaign == campaign]
+        status = results[results.campaign == campaign].dft_status
+        ref, mlip = np.log10(g.dft_force_rms / t), np.log10(g.force_rms / t)
+        rows.append({
+            "target_force_rms": f"{t:g}", "calculations": len(status), "converged": int((status == "ok").sum()),
+            "DFT median force": g.dft_force_rms.median(), "DFT median log error": ref.abs().median(), "MLIP median log error": mlip.abs().median(),
+            "DFT within 2x (%)": 100 * (ref.abs() <= np.log10(2)).mean(), "MLIP within 2x (%)": 100 * (mlip.abs() <= np.log10(2)).mean(),
+            "MLIP/DFT median ratio": (g.force_rms / g.dft_force_rms).median(), "MLIP vs DFT RMSE (dex)": np.sqrt(((mlip - ref) ** 2).mean()),
+        })
+    return [
+        "## 8. DFT check",
+        "",
+        "VASP 6.6.1 single points on the unrelaxed structures: 25 per system and target, drawn at random among chemically "
+        "exact, structurally valid samples. **The settings are those of OMat24, the data the model was trained on**, generated "
+        "with the OMat24 authors' own input set (`OMat24StaticSet`): spin-polarised PBE, 520 eV, tetrahedron smearing "
+        "(ISMEAR=-5), Gamma-centred grids with 64 k-points per Å⁻³. OMat24 adds a Hubbard U only to oxides and fluorides of "
+        "Co, Cr, Fe, Mn, Mo, Ni, V and W, so none applies here, and it has no dispersion correction. The POTCARs are identical "
+        "to the OMat24 release except Cs_sv (PBE.64 instead of PBE.54).",
+        "",
+        "The 0.01 eV/Å row is the E2 subset, computed on Frontier with the E2 settings (see the sensitivity below). MLIP columns "
+        "use the same structures as DFT, so both differ from the full-sample values in Section 4. Unconverged and failed "
+        "calculations are excluded from the force statistics.",
+        "",
+        markdown(pd.DataFrame(rows), ".2f"),
+        "",
+        *settings_sensitivity(analysis, results),
+    ], True
 
 
 def main() -> None:
@@ -84,6 +160,8 @@ def main() -> None:
     non_monotone = [SYSTEMS[sid]["label"] for sid in medians.index[(medians.diff(axis=1).iloc[:, 1:] <= 0).any(axis=1)]]
     dft = pd.read_csv(E3_ROOT.parent / "E2_near_equilibrium" / "analysis" / "mlip_vs_dft.csv").set_index("model").loc["ensemble-median"]
 
+    dft_text, has_dft = dft_section(analysis)
+
     text = [
         "# E3 — Force-conditioned generation validation",
         "",
@@ -124,7 +202,8 @@ def main() -> None:
         "The primary metric is the log error |log10(measured/target)|. The tolerance scales with the target, and 2× too "
         "high counts the same as 2× too low. 0.301 dex is a factor of 2. "
         f"For scale, the MLIP ensemble agrees with DFT to {dft.log10_rmse:.2f} dex RMS ({10**dft.log10_rmse:.2f}×) on "
-        f"{int(dft.n)} E2 structures; the targets above 0.01 eV/Å have no DFT check of their own.",
+        f"{int(dft.n)} E2 structures. "
+        + ("Section 8 checks the E3 targets directly." if has_dft else "The targets above 0.01 eV/Å have no DFT check of their own."),
         "",
         markdown(pooled_errors[ERROR_COLUMNS]),
         "",
@@ -202,11 +281,14 @@ def main() -> None:
         "over the four newly generated targets. The main fidelity loss is concentrated in the "
         "six-element Nb-Ta-V-Hf-Zr-Ti system rather than broad failure across the other systems.",
         "",
-        "This is an MLIP single-point analysis, not a relaxed-structure or DFT validation. "
+        ("Force statistics cover all structures with MLIPs and a random subset with DFT (Section 8). No structure was relaxed. "
+           if has_dft else "This is an MLIP single-point analysis, not a relaxed-structure or DFT validation. ")
+        +
         "Reported force statistics preserve the generated geometries and should not be interpreted "
-        "as equilibration, phase stability, or DFT-validated absolute force accuracy.",
+        "as equilibration or phase stability.",
         "",
-        "## 8. Figures",
+        *dft_text,
+        f"## {9 if has_dft else 8}. Figures",
         "",
     ]
     text += [f"- `figures/{path.name}`" for path in sorted((E3_ROOT / "figures").glob("*.png"))]

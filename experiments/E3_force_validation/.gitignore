@@ -3,3 +3,4 @@ logs/
 results/
 results_smoke/
 analysis/sample_manifest_*
+.pydeps/

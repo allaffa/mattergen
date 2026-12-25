@@ -44,7 +44,7 @@ Evaluations: 320,000. Models: 20. Errors: 0.
 
 ## 4. Force control: log error (primary metric)
 
-The primary metric is the log error |log10(measured/target)|. The tolerance scales with the target, and 2× too high counts the same as 2× too low. 0.301 dex is a factor of 2. For scale, the MLIP ensemble agrees with DFT to 0.10 dex RMS (1.26×) on 592 E2 structures; the targets above 0.01 eV/Å have no DFT check of their own.
+The primary metric is the log error |log10(measured/target)|. The tolerance scales with the target, and 2× too high counts the same as 2× too low. 0.301 dex is a factor of 2. For scale, the MLIP ensemble agrees with DFT to 0.10 dex RMS (1.26×) on 592 E2 structures. Section 8 checks the E3 targets directly.
 
 |   target_force_rms | distribution_class   |   median_log_error |   log_error_ci_lo |   log_error_ci_hi |   typical_fold_error |   frac_within_2x |   frac_within_3x |   frac_below_target |
 |-------------------:|:---------------------|-------------------:|------------------:|------------------:|---------------------:|-----------------:|-----------------:|--------------------:|
@@ -148,9 +148,39 @@ Comparisons involving 0.01 eV/Å include an OOD target. Adjacent-target comparis
 
 Chemical-system fidelity remains approximately 91.0%–89.3% over the four newly generated targets. The main fidelity loss is concentrated in the six-element Nb-Ta-V-Hf-Zr-Ti system rather than broad failure across the other systems.
 
-This is an MLIP single-point analysis, not a relaxed-structure or DFT validation. Reported force statistics preserve the generated geometries and should not be interpreted as equilibration, phase stability, or DFT-validated absolute force accuracy.
+Force statistics cover all structures with MLIPs and a random subset with DFT (Section 8). No structure was relaxed. Reported force statistics preserve the generated geometries and should not be interpreted as equilibration or phase stability.
 
-## 8. Figures
+## 8. DFT check
+
+VASP 6.6.1 single points on the unrelaxed structures: 25 per system and target, drawn at random among chemically exact, structurally valid samples. **The settings are those of OMat24, the data the model was trained on**, generated with the OMat24 authors' own input set (`OMat24StaticSet`): spin-polarised PBE, 520 eV, tetrahedron smearing (ISMEAR=-5), Gamma-centred grids with 64 k-points per Å⁻³. OMat24 adds a Hubbard U only to oxides and fluorides of Co, Cr, Fe, Mn, Mo, Ni, V and W, so none applies here, and it has no dispersion correction. The POTCARs are identical to the OMat24 release except Cs_sv (PBE.64 instead of PBE.54).
+
+The 0.01 eV/Å row is the E2 subset, computed on Frontier with the E2 settings (see the sensitivity below). MLIP columns use the same structures as DFT, so both differ from the full-sample values in Section 4. Unconverged and failed calculations are excluded from the force statistics.
+
+|   target_force_rms |   calculations |   converged |   DFT median force |   DFT median log error |   MLIP median log error |   DFT within 2x (%) |   MLIP within 2x (%) |   MLIP/DFT median ratio |   MLIP vs DFT RMSE (dex) |
+|-------------------:|---------------:|------------:|-------------------:|-----------------------:|------------------------:|--------------------:|---------------------:|------------------------:|-------------------------:|
+|               0.01 |            200 |         199 |               0.70 |                   1.84 |                    1.83 |                0.00 |                 0.00 |                    0.99 |                     0.08 |
+|               0.10 |            200 |         200 |               1.01 |                   1.00 |                    0.99 |                5.50 |                 6.00 |                    0.98 |                     0.06 |
+|               0.50 |            200 |         200 |               1.36 |                   0.43 |                    0.42 |               39.00 |                40.50 |                    0.98 |                     0.04 |
+|               1.00 |            200 |         200 |               2.49 |                   0.40 |                    0.39 |               40.50 |                39.50 |                    1.00 |                     0.05 |
+|               2.00 |            200 |         195 |               6.23 |                   0.52 |                    0.51 |               32.31 |                32.31 |                    1.00 |                     0.09 |
+
+### Sensitivity to the DFT settings
+
+E2 used non-spin-polarised PBE with Gaussian or Methfessel-Paxton smearing. On 238 structures computed with both settings, switching to the OMat24 settings changes the force RMS by 1.3% (median), 6.0% (90th percentile) and 0.448 dex at most. A factor of 2 is 0.301 dex.
+
+Convergence of the E2 settings, changing one setting at a time on three random structures (at most 12 atoms) per system:
+
+| changed setting                                                 |   structures |   median change (%) |   90th percentile (%) |   maximum (dex) |
+|:----------------------------------------------------------------|-------------:|--------------------:|----------------------:|----------------:|
+| cutoff 520 to 680 eV                                            |           24 |              0.064  |                 0.333 |         0.074   |
+| denser k-points (spacing 0.30 to 0.20, metals 0.20 to 0.15 Å⁻¹) |           24 |              0.127  |                 2     |         0.0275  |
+| reciprocal-space projection (LREAL off)                         |           24 |              0.0248 |                 0.268 |         0.00396 |
+| other smearing scheme                                           |           24 |              0.0256 |                 0.144 |         0.00198 |
+| spin polarisation (Ti/V systems)                                |            8 |              0.802  |                 2.69  |         0.0126  |
+
+With cutoff, k-points, projection and SCF all tightened together, the force RMS changes by 0.2% (median) and 0.028 dex at most (24 structures).
+
+## 9. Figures
 
 - `figures/E3-A_force_response.png`
 - `figures/E3-B_force_response_by_system.png`
