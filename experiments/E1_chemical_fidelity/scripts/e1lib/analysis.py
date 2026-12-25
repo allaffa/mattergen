@@ -107,7 +107,7 @@ def _fmt_diff(d, lo, hi):
 def write_fidelity_tables(t: pd.DataFrame, out_csv: Path, out_tex: Path, name_a: str, name_b: str, caption: str, label: str) -> None:
     t.to_csv(out_csv, index=False)
     header = ["Chemical system", f"{name_a} exact fidelity (\\%)", f"{name_b} exact fidelity (\\%)", "Difference (percentage points)"]
-    lines = [r"\begin{table}[t]", r"\centering", r"\small", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
+    lines = [r"\begin{table}[t]", r"\centering", r"\small", r"\caption{" + caption.replace("_", r"\_") + "}", rf"\label{{{label}}}",
              r"\begin{tabular}{lccc}", r"\toprule", " & ".join(header) + r" \\", r"\midrule"]
     for _, r in t.iterrows():
         if r.system_id == "ALL":
@@ -127,7 +127,7 @@ def write_diagnostic_tables(s: pd.DataFrame, out_csv: Path, out_tex: Path, capti
     s.to_csv(out_csv, index=False)
     cols = ["n_requested", "n_generated", "n_generation_failures", "n_not_completed", "n_structurally_valid", "n_chemically_evaluable", "n_exact", "n_missing_only", "n_unwanted_only", "n_missing_and_unwanted"]
     short = ["Req.", "Gen.", "Fail", "Not done", "Valid", "Eval.", "Exact", "Miss.", "Unw.", "Both"]
-    lines = [r"\begin{table*}[t]", r"\centering", r"\scriptsize", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
+    lines = [r"\begin{table*}[t]", r"\centering", r"\scriptsize", r"\caption{" + caption.replace("_", r"\_") + "}", rf"\label{{{label}}}",
              r"\begin{tabular}{ll" + "r" * len(cols) + r"}", r"\toprule", "Campaign & System & " + " & ".join(short) + r" \\", r"\midrule"]
     prev = None
     for _, r in s.sort_values(["campaign", "system_id"]).iterrows():

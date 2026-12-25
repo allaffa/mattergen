@@ -70,6 +70,11 @@ def dft_section(analysis: Path) -> tuple[list[str], bool]:
         return [], False
     pairs = pd.read_csv(analysis / "mlip_vs_dft_pairs.csv")
     pairs = pairs[pairs.model == "ensemble-median"]
+    # The collector writes the DFT results before the pairs, so a failed collection can leave older pairs behind.
+    converged = results[results.dft_status == "ok"].sample_id
+    if sorted(pairs.sample_id) != sorted(converged):
+        print(f"DFT section withheld: {len(pairs)} ensemble pairs do not match the {len(converged)} converged results one to one")
+        return [], False
     target = pd.read_csv(analysis / "target_distribution.csv").set_index("campaign").target_force_rms
     rows = []
     for campaign, t in target.sort_values().items():

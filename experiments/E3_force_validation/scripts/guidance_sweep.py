@@ -44,15 +44,24 @@ def manifest() -> None:
 def load(root: Path, info: dict[str, tuple[float, float]], batch0_only: bool) -> pd.DataFrame:
     parts = [pd.read_csv(f) for m in MODELS for c in info for f in sorted((root / m / c).glob("*/batch_0000.csv" if batch0_only else "*/*.csv"))]
     d = pd.concat(parts, ignore_index=True)
-    # A structure an MLIP cannot evaluate (collapsed cell) counts as a miss: infinite force, never dropped.
-    failed = (d.status != "ok") | (d.finite.astype(str) != "True")
-    d["force_rms"] = d.force_rms.where(~failed, np.inf)
-    d = d.groupby(["sample_id", "campaign", "system_id", "chemical_outcome"]).force_rms.agg(["median", "size"]).reset_index()
-    if not (d["size"] == len(MODELS)).all():
+    d["failed"] = (d.status != "ok") | (d.finite.astype(str) != "True")
+    d = d.groupby(["sample_id", "campaign", "system_id", "chemical_outcome"]).agg(
+        force_rms=("force_rms", "median"), n_models=("failed", "size"), failed=("failed", "any")).reset_index()
+    if not (d.n_models == len(MODELS)).all():
         raise RuntimeError(f"incomplete MLIP coverage under {root}")
-    return d.rename(columns={"median": "force_rms"}).assign(
+    # A structure that any MLIP cannot evaluate (collapsed cell) counts as a miss: infinite force, never dropped.
+    d["force_rms"] = d.force_rms.where(~d.failed, np.inf)
+    return d.assign(
         target=d.campaign.map(lambda c: info[c][0]), scale=d.campaign.map(lambda c: info[c][1]),
         index=d.sample_id.str.extract(r"(\d+)$", expand=False).astype(int))
+
+
+def check_coverage(d: pd.DataFrame, configured: list[tuple[float, float]]) -> None:
+    """Every configured (target, scale) needs its 1,000 structures; a combination without any result counts as zero."""
+    counts = d.groupby(["target", "scale"]).size()
+    counts = counts.reindex(counts.index.union(pd.MultiIndex.from_tuples(configured, names=counts.index.names)), fill_value=0)
+    if not (counts == 1000).all():
+        raise RuntimeError(f"unexpected sample counts: {counts[counts != 1000].to_dict()}")
 
 
 def analyze(n_boot: int) -> None:
@@ -63,9 +72,7 @@ def analyze(n_boot: int) -> None:
     d["log_error"] = np.log10(d.force_rms / d.target).abs()
     d["hit"], d["exact"] = d.log_error <= np.log10(2), d.chemical_outcome == "exact"
     d["exact_and_hit"] = d.hit & d.exact
-    counts = d.groupby(["scale", "target"]).size()
-    if not (counts == 1000).all():
-        raise RuntimeError(f"unexpected sample counts: {counts.to_dict()}")
+    check_coverage(d, [*sweep.values(), *production.values()])
     reference = d[d.scale == PRODUCTION_SCALE].set_index(KEYS)
     if not np.isfinite(reference.force_rms).all():
         raise RuntimeError("the reference scale contains structures without a force")

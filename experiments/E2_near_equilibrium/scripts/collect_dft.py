@@ -41,6 +41,18 @@ def parse(d: Path) -> dict:
     return r
 
 
+def summarize_pairs(pairs: pd.DataFrame) -> pd.DataFrame:
+    """Agreement with DFT per model, best first."""
+    rows = []
+    for mod, g in pairs.groupby("model"):
+        lf, ld = np.log10(g.force_rms.clip(1e-4)), np.log10(g.dft_force_rms.clip(1e-4))
+        rows.append({"model": mod, "n": len(g), "mae_force_rms": (g.force_rms - g.dft_force_rms).abs().median(),
+                     "median_ratio": (g.force_rms / g.dft_force_rms).median(), "spearman": g.force_rms.corr(g.dft_force_rms, method="spearman"),
+                     "log10_rmse": float(np.sqrt(((lf - ld) ** 2).mean())),
+                     "mae_energy_per_atom": (g.energy_per_atom - g.dft_energy_per_atom).abs().median()})
+    return pd.DataFrame(rows).sort_values("log10_rmse")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dft-root", default=str(E2_ROOT / "results" / "dft"))
@@ -67,15 +79,9 @@ def main():
                                                                dft_energy_per_atom=("dft_energy_per_atom", "first")).reset_index()
     j = pd.concat([j, ens.assign(model="ensemble-median", energy_per_atom=np.nan)], ignore_index=True)
     j[["sample_id", "campaign", "system_id", "model", "force_rms", "dft_force_rms", "energy_per_atom", "dft_energy_per_atom"]].to_csv(out / "mlip_vs_dft_pairs.csv", index=False)
-    rows = []
-    for mod, g in j.groupby("model"):
-        lf, ld = np.log10(g.force_rms.clip(1e-4)), np.log10(g.dft_force_rms.clip(1e-4))
-        rows.append({"model": mod, "n": len(g), "mae_force_rms": (g.force_rms - g.dft_force_rms).abs().median(),
-                     "median_ratio": (g.force_rms / g.dft_force_rms).median(), "spearman": g.force_rms.corr(g.dft_force_rms, method="spearman"),
-                     "log10_rmse": float(np.sqrt(((lf - ld) ** 2).mean())),
-                     "mae_energy_per_atom": (g.energy_per_atom - g.dft_energy_per_atom).abs().median()})
-    pd.DataFrame(rows).sort_values("log10_rmse").to_csv(out / "mlip_vs_dft.csv", index=False)
-    print(pd.DataFrame(rows).sort_values("log10_rmse").round(3).to_string(index=False))
+    summary = summarize_pairs(j)
+    summary.to_csv(out / "mlip_vs_dft.csv", index=False)
+    print(summary.round(3).to_string(index=False))
 
 
 if __name__ == "__main__":
