@@ -1,5 +1,8 @@
 import numpy as np
 import pytest
+import torch
+
+from mattergen.common.data.transform import symmetrize_lattice
 
 adios_dataset = pytest.importorskip("mattergen.common.data.adiosDataset")
 
@@ -103,3 +106,24 @@ def test_non_adios_error_is_not_retried(monkeypatch):
     with pytest.raises(RuntimeError, match="shape mismatch"):
         ds._read_sample_with_retry(0)
     assert _FlakyReader.calls == 1
+
+
+def test_loader_preserves_interatomic_distances(monkeypatch):
+    """A triclinic cell must keep its geometry through the loader and symmetrize_lattice."""
+    cell = np.array([[3.0, 0.0, 0.0], [1.2, 4.0, 0.0], [-0.7, 0.9, 5.0]], dtype=np.float32)
+    frac = np.array([[0.1, 0.2, 0.3], [0.6, 0.5, 0.9]], dtype=np.float32)
+    ds = _make_dataset(monkeypatch, fail_times=0)
+    ds.n_samples = 1
+    ds._reader_lock = adios_dataset.Lock()
+    ds.transforms = [symmetrize_lattice]
+    sample = (torch.tensor([1, 8]), torch.from_numpy(frac @ cell), torch.from_numpy(cell), None)
+    monkeypatch.setattr(ds, "_read_sample", lambda _: sample)
+
+    data = ds[0]
+
+    np.testing.assert_allclose(data.pos.numpy(), frac, atol=1e-5)
+    shifts = np.array(list(np.ndindex(3, 3, 3))) - 1
+    offsets = frac[1] - frac[0] + shifts
+    expected = np.linalg.norm(offsets @ cell, axis=1)
+    actual = np.linalg.norm(offsets @ data.cell[0].numpy(), axis=1)
+    np.testing.assert_allclose(actual, expected, rtol=1e-4)
