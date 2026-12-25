@@ -231,6 +231,16 @@ def relative_error_tables(ensemble: pd.DataFrame, targets: pd.DataFrame, out: Pa
     return errors
 
 
+def write_chemical_fidelity(out: Path) -> None:
+    # Inputs written by E1's analyze.py: always read from the E3 analysis directory, wherever the output goes.
+    fidelity = pd.concat(
+        [pd.read_csv(E3_ROOT / "analysis" / f"summary_by_campaign_system_{tag}.csv") for tag in ("force_010_050", "force_100_200")],
+        ignore_index=True,
+    )
+    fidelity["target_force_rms"] = fidelity.campaign.map(CAMPAIGNS)
+    fidelity.sort_values(["target_force_rms", "campaign", "system_id"]).to_csv(out / "chemical_fidelity_by_force.csv", index=False)
+
+
 def bootstrap_median_ratio(a: np.ndarray, b: np.ndarray, n_boot: int, rng) -> tuple[float, float]:
     ratios = [
         np.median(rng.choice(a, a.size)) / np.median(rng.choice(b, b.size))
@@ -243,14 +253,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mlip-root", type=Path, default=E3_ROOT / "results" / "mlip")
     parser.add_argument("--out", type=Path, default=E3_ROOT / "analysis")
-    parser.add_argument("--models", default=",".join(sorted(configured_models())))
     parser.add_argument("--n-boot", type=int, default=1000)
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
-    models = set(args.models.split(","))
-    if not models <= configured_models():
-        raise RuntimeError(f"Unknown models: {sorted(models - configured_models())}")
+    # Always the full set: the 0.01 baseline and the unconditioned references are saved 20-model medians from E2.
+    models = configured_models()
 
     data = load_mlip(args.mlip_root)
     data = data[data.model.isin(models)]
@@ -315,17 +323,7 @@ def main() -> None:
 
     errors = relative_error_tables(ensemble, targets, args.out, args.n_boot)
 
-    fidelity = []
-    for tag in ("force_010_050", "force_100_200"):
-        path = args.out / f"summary_by_campaign_system_{tag}.csv"
-        if path.exists():
-            fidelity.append(pd.read_csv(path))
-    if fidelity:
-        fidelity_df = pd.concat(fidelity, ignore_index=True)
-        fidelity_df["target_force_rms"] = fidelity_df.campaign.map(CAMPAIGNS)
-        fidelity_df.sort_values(["target_force_rms", "campaign", "system_id"]).to_csv(
-            args.out / "chemical_fidelity_by_force.csv", index=False
-        )
+    write_chemical_fidelity(args.out)
 
     rng = np.random.default_rng(0)
     ordered = list(CAMPAIGNS)

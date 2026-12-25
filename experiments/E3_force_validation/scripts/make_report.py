@@ -12,6 +12,7 @@ E3_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(E3_ROOT.parent / "E1_chemical_fidelity" / "scripts"))
 from e1lib.chem import SYSTEMS  # noqa: E402
 
+DFT_SUBSETS = [E3_ROOT / "configs" / "dft_subset.csv", E3_ROOT / "configs" / "dft_subset_c3low.csv"]
 ERROR_COLUMNS = ["target_force_rms", "distribution_class", "median_log_error", "log_error_ci_lo", "log_error_ci_hi",
                  "typical_fold_error", "frac_within_2x", "frac_within_3x", "frac_below_target"]
 
@@ -52,14 +53,20 @@ def settings_sensitivity(analysis: Path, results: pd.DataFrame, e2_low: pd.DataF
 
 
 def dft_section(analysis: Path) -> tuple[list[str], bool]:
-    """DFT check on a random subset of chemically exact structures. Skipped until every calculation has finished."""
+    """DFT check on a random subset of chemically exact structures. Skipped until every requested calculation has finished."""
     path = analysis / "dft_results.csv"
     if not path.exists():
         return [], False
     e2 = E3_ROOT.parent / "E2_near_equilibrium" / "analysis"
     low = "C3low_chemforcegen_nomask"
     results = pd.read_csv(path)
-    if (results.dft_status == "pending").any():
+    # A structure whose inputs were never written has no row at all, so compare with the requested IDs, not only "pending".
+    requested = pd.concat([pd.read_csv(subset) for subset in DFT_SUBSETS]).sample_id
+    missing, unexpected = set(requested) - set(results.sample_id), set(results.sample_id) - set(requested)
+    if unexpected or results.sample_id.duplicated().any():
+        raise RuntimeError(f"dft_results.csv has {len(unexpected)} unrequested and {results.sample_id.duplicated().sum()} duplicate samples")
+    if missing or (results.dft_status == "pending").any():
+        print(f"DFT section withheld: {len(missing)} samples without a result, {(results.dft_status == 'pending').sum()} pending")
         return [], False
     pairs = pd.read_csv(analysis / "mlip_vs_dft_pairs.csv")
     pairs = pairs[pairs.model == "ensemble-median"]
