@@ -217,12 +217,16 @@ def _mean_reduce(value: torch.Tensor, distributed: bool) -> torch.Tensor:
 
 
 def _mean_reduce_loss_and_metrics(
-    loss: torch.Tensor, metrics: dict, distributed: bool
+    loss: torch.Tensor, metrics: dict, distributed: bool, device: torch.device
 ) -> tuple[torch.Tensor, dict]:
     # Single-element all-reduces are unreliable on XCCL; reduce loss with the metrics in one tensor.
     # Ranks may build metrics in different orders; the positional all-reduce needs a fixed one.
     keys = tuple(sorted(metrics))
     packed = torch.stack([loss.detach().float()] + [metrics[k].detach().float() for k in keys])
+    # XPU work producing the packed metrics must finish before entering the
+    # explicit XCCL all-reduce; otherwise an Intel runtime event can outlive it.
+    if distributed and device.type == "xpu":
+        torch.xpu.synchronize(device)
     reduced = _mean_reduce(packed, distributed)
     return reduced[0], dict(zip(keys, reduced[1:]))
 
@@ -956,7 +960,9 @@ def fit(
                     break
 
 
-            reduced_loss, reduced_metrics = _mean_reduce_loss_and_metrics(loss, _metrics, distributed)
+            reduced_loss, reduced_metrics = _mean_reduce_loss_and_metrics(
+                loss, _metrics, distributed, device
+            )
             reduced_loss_value = float(reduced_loss.item())
             _step_schedulers(
                 scheduler_cfgs,
@@ -1059,7 +1065,9 @@ def fit(
                 for batch in val_loader:
                     batch = _to_device(batch, device)
                     loss, _metrics = calc_loss(model.module, batch) if distributed else calc_loss(model, batch)
-                    reduced_loss, reduced_val = _mean_reduce_loss_and_metrics(loss, _metrics, distributed)
+                    reduced_loss, reduced_val = _mean_reduce_loss_and_metrics(
+                        loss, _metrics, distributed, device
+                    )
                     val_metrics = {key:float(reduced_val[key].item())+val for key,val in val_metrics.items()}
                     for k in sorted(k for k in reduced_val if k.startswith("cond/")):
                         val_cond_metrics[k] = val_cond_metrics.get(k, 0.0) + float(reduced_val[k].item())

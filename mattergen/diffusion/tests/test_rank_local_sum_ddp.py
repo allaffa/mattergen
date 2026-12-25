@@ -102,7 +102,7 @@ def _metric_order_worker(rank: int, init_file: str) -> None:
         else:
             metrics = {"b": torch.tensor(30.0), "a": torch.tensor(3.0)}
         loss, reduced = _mean_reduce_loss_and_metrics(
-            torch.tensor(float(rank)), metrics, distributed=True
+            torch.tensor(float(rank)), metrics, distributed=True, device=torch.device("cpu")
         )
         torch.testing.assert_close(loss, torch.tensor(0.5))
         torch.testing.assert_close(reduced["a"], torch.tensor(2.0))
