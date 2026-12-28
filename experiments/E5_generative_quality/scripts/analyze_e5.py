@@ -552,9 +552,6 @@ def main() -> None:
         ).encode()
     ).hexdigest()
     signature_path = METRICS / "cache_signature.txt"
-    fresh = signature_path.exists() and signature_path.read_text().strip() == signature
-    if not fresh:
-        print("E5 metric cache missing or stale; recomputing all derived metrics")
     unique_path, cross_path, novelty_path = (
         METRICS / "uniqueness_exhaustive.csv",
         METRICS / "cross_campaign_duplicates_exhaustive.csv",
@@ -562,6 +559,14 @@ def main() -> None:
     )
     recall_path = METRICS / "novelty_recall.csv"
     diversity_path, distance_path = METRICS / "diversity.csv", METRICS / "force_target_distances.csv"
+    artifacts = (unique_path, cross_path, novelty_path, recall_path, diversity_path, distance_path)
+    fresh = (
+        signature_path.exists()
+        and signature_path.read_text().strip() == signature
+        and all(path.exists() for path in artifacts)
+    )
+    if not fresh:
+        print("E5 metric cache missing or stale; recomputing all derived metrics")
     if fresh:
         unique, cross, nov, recall = (pd.read_csv(p) for p in (unique_path, cross_path, novelty_path, recall_path))
         div, distance = pd.read_csv(diversity_path), pd.read_csv(distance_path)

@@ -36,11 +36,20 @@ At the default matcher, sample-weighted uniqueness is 66.5% for C1, 91.5% for C2
 | C3f100_chemforcegen_nomask |      4000 |                      6.28272 |                   2.87871 |
 | C3f200_chemforcegen_nomask |      4000 |                      6.90138 |                   2.87101 |
 | C3low_chemforcegen_nomask  |      4000 |                      7.73027 |                   2.94392 |
-| C4f001_force_only          |        30 |                     12.5174  |                   6.88803 |
+
+C4 diversity is reported over every sample at each target, before grouping by generated chemistry:
+
+|   target |   samples |   median_descriptor_distance |   median_nearest_neighbor |
+|---------:|----------:|-----------------------------:|--------------------------:|
+|     0.01 |       500 |                      29.7202 |                   11.385  |
+|     0.1  |       500 |                      35.025  |                   14.4172 |
+|     0.5  |       499 |                      34.5549 |                   13.8424 |
+|     1    |       500 |                      40.0443 |                   17.0861 |
+|     2    |       500 |                      37.5416 |                   16.8284 |
 
 ## Cross-campaign duplicate and novelty results
 
-Exact default-tolerance matching identified 3469 cross-campaign duplicates. The largest counts occur between C3 target populations and between MatterGen/ChemForceGen campaigns; the vast majority of generated structures remain distinct.
+Exact default-tolerance matching identified 88882 cross-campaign matching structure pairs. Directional matched-sample counts are reported separately, so the result is independent of campaign input order. The largest counts occur between C3 target populations and between MatterGen/ChemForceGen campaigns; the vast majority of generated structures remain distinct.
 
 ## Novelty at the default matching tolerance
 
@@ -62,9 +71,9 @@ Exact default-tolerance matching identified 3469 cross-campaign duplicates. The 
 
 | tolerance   |   n_queries_with_reference_group |   n_exhaustive_matches |   n_retrieved_matches |   false_negatives |    recall |
 |:------------|---------------------------------:|-----------------------:|----------------------:|------------------:|----------:|
-| tight       |                              322 |                     26 |                     3 |                23 | 0.115385  |
-| default     |                              322 |                     36 |                     3 |                33 | 0.0833333 |
-| loose       |                              322 |                     48 |                     3 |                45 | 0.0625    |
+| tight       |                              396 |                     21 |                     3 |                18 | 0.142857  |
+| default     |                              396 |                     37 |                     3 |                34 | 0.0810811 |
+| loose       |                              396 |                     43 |                     3 |                40 | 0.0697674 |
 
 ## Novelty limitation
 

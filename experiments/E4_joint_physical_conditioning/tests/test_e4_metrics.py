@@ -2,11 +2,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from common import force_errors, independent_rate_difference, wilson  # noqa: E402
+from analyze_e4 import joint_curves  # noqa: E402
 E1 = ROOT.parent / "E1_chemical_fidelity" / "scripts"
 sys.path.insert(0, str(E1))
 from e1lib.store import evaluate_arrays  # noqa: E402
@@ -48,3 +50,22 @@ def test_wilson_and_difference_cover_limits():
     assert 0 < lo < 0.5 < hi < 1
     d = independent_rate_difference(a, np.array([0, 0, 0, 0]), n_boot=100, seed=1)
     assert d["difference"] == 0.5
+
+
+def test_joint_curves_keep_physical_failures_in_denominator():
+    manifest = pd.DataFrame([
+        {"sample_id": "a", "campaign": "C3f100_chemforcegen_nomask",
+         "system_id": "M1", "structural_valid": True, "chemical_outcome": "exact"},
+        {"sample_id": "b", "campaign": "C3f100_chemforcegen_nomask",
+         "system_id": "M1", "structural_valid": True, "chemical_outcome": "exact"},
+    ])
+    force = pd.DataFrame([
+        {"sample_id": "a", "campaign": "C3f100_chemforcegen_nomask", "force_rms": 1.0},
+        {"sample_id": "b", "campaign": "C3f100_chemforcegen_nomask", "force_rms": np.nan},
+    ])
+    result = joint_curves(manifest, force)
+    one = result[(result.target == 1.0) & (result.system_id == "M1") &
+                 (result.kind == "relative") & np.isclose(result.tolerance, 0.5)]
+    assert one.iloc[0].n_requested == 2
+    assert one.iloc[0].joint_success == 0.5
+    assert one.iloc[0].force_success == 0.5

@@ -8,6 +8,6 @@ The 0.01 eV/Å target remains extrapolation. For the in-distribution targets, DF
 
 ## 5.6 — Generative Quality and Structural Diversity
 
-The E5 analysis compared 948 matched composition/atom-count groups. The median complete-population fingerprint diversity was 7.045. Sample-weighted uniqueness was 0.867; the corresponding values for C1, C2 and lowest-force C3 are 0.665, 0.914 and 0.848. Diversity and uniqueness are controlled separately from chemical composition so that broad stoichiometric variation is not mistaken for structural diversity.
+The E5 analysis compared 1120 matched composition/atom-count groups. The median complete-population fingerprint diversity was 7.045. Sample-weighted uniqueness was 0.867; the corresponding values for C1, C2 and lowest-force C3 are 0.665, 0.914 and 0.848. Diversity and uniqueness are controlled separately from chemical composition so that broad stoichiometric variation is not mistaken for structural diversity.
 
 Instantaneous configurational novelty is not evidence for a new stable phase. C1 is used as the common generative reference; an exhaustive search of OMat24 was not performed, and no exhaustive training-corpus novelty claim is made. C4 contributes no common-reference novelty cells because none of its generated element sets matched the C1 reference formula and atom-count groups; this is a limitation of the reference search, not evidence of 100% novelty.

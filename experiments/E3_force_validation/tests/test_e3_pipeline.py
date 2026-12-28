@@ -12,6 +12,7 @@ import pytest
 E3_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(E3_ROOT / "scripts"))
 import make_report  # noqa: E402, I001 - first: the scripts below put E1 and E2, which have their own make_report, on the path
+import postprocess_corrected_v1  # noqa: E402, I001 - first: the scripts below put E1 and E2, which have their own make_report, on the path
 import analyze_e3  # noqa: E402
 import collect_dft_e3  # noqa: E402
 import guidance_sweep  # noqa: E402
@@ -39,6 +40,19 @@ def test_dft_section_rejects_unrequested_samples(analysis):
     results.to_csv(analysis / "dft_results.csv", index=False)
     with pytest.raises(RuntimeError, match="unrequested"):
         make_report.dft_section(analysis)
+
+
+def test_corrected_e3_force_summary_keeps_failed_evaluations():
+    requested = pd.DataFrame([
+        {"sample_id": "a", "campaign": "C3f100_chemforcegen_nomask", "system_id": "M1"},
+        {"sample_id": "b", "campaign": "C3f100_chemforcegen_nomask", "system_id": "M1"},
+    ])
+    ensemble = pd.DataFrame([{"sample_id": "a", "force_rms": 1.0}])
+    summary = postprocess_corrected_v1.summarize_e3_force(requested, ensemble).iloc[0]
+    assert summary.n == 2
+    assert summary.n_evaluated == 1
+    assert summary.not_evaluable == 1
+    assert summary.within_2x == 0.5
 
 
 def test_chemical_fidelity_written_to_a_fresh_directory(tmp_path):

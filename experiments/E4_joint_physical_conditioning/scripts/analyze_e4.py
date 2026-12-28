@@ -26,7 +26,7 @@ from common import (
     wilson,
 )
 sys.path.insert(0, str(E1 / "scripts"))
-from e1lib.chem import SYSTEMS  # noqa: E402
+from e1lib.chem import SYSTEMS, parse_elements, system_string  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 C2_MANIFEST = E1 / "analysis_corrected_v1" / "sample_manifest.csv"
@@ -107,6 +107,8 @@ def joint_curves(manifest: pd.DataFrame, force: pd.DataFrame) -> pd.DataFrame:
         for sid in SYSTEM_IDS:
             s = g[g.system_id == sid]
             n = len(s)
+            if not n:
+                continue
             for kind, tolerances in (("absolute", ABSOLUTE_TOLERANCES), ("relative", RELATIVE_TOLERANCES)):
                 for tolerance in tolerances:
                     error = abs(s.force_rms - target)
@@ -158,10 +160,18 @@ def chemistry_matched_force(c3_manifest: pd.DataFrame, c3_force: pd.DataFrame,
         c3 = a[a.campaign == campaign]
         c4_target = b[b.target == target]
         for sid in SYSTEM_IDS:
-            label = "-".join(sorted(SYSTEMS[sid]["elements"]))
+            chemistry = system_string(SYSTEMS[sid]["elements"])
             q = c3[c3.system_id == sid]
-            r = c4_target[c4_target.generated_system == label]
-            counts = q.num_atoms.value_counts()
+            q = q[q.generated_system.map(
+                lambda value: isinstance(value, str)
+                and bool(value)
+                and parse_elements(value) == parse_elements(chemistry)
+            )]
+            r = c4_target[c4_target.generated_system.map(
+                lambda value: isinstance(value, str)
+                and bool(value)
+                and parse_elements(value) == parse_elements(chemistry)
+            )]
             # Exact atom-count matching, with balanced random resampling by atom count.
             matched_c3, matched_c4 = [], []
             rng = np.random.default_rng(20261227 + int(sid[1:]) + int(target * 1000))
@@ -183,7 +193,8 @@ def chemistry_matched_force(c3_manifest: pd.DataFrame, c3_force: pd.DataFrame,
                 "c4_typical_fold_error": mr["typical_fold_error"],
                 "c3_within_2x": float((np.abs(np.log10(q.force_rms / target)) <= np.log10(2)).mean()),
                 "c4_within_2x": float((np.abs(np.log10(r.force_rms / target)) <= np.log10(2)).mean()),
-                "c4_eligible_exact_system": len(c4_target[c4_target.generated_system == label]),
+                "c4_eligible_exact_system": len(r),
+                "compatibility_chemistry": chemistry,
                 "sufficient": len(q) >= 20,
             })
     return pd.DataFrame(rows)

@@ -1,7 +1,7 @@
 campaign,system_id,force_target,requested,generated,structurally_valid,validity_rate,uniqueness,diversity,novelty
 C1b_mattergen_nomask,M1,,500,500,500,1.0,0.776,8.158323090394711,0.0
 C1b_mattergen_nomask,M2,,500,500,500,1.0,0.438,5.002955074117149,0.0
-C1b_mattergen_nomask,M3,,500,500,500,1.0,0.996,7.787272506918184,0.0
+C1b_mattergen_nomask,M3,,500,500,500,1.0,0.996,7.7872725069181845,0.0
 C1b_mattergen_nomask,M4,,500,500,500,1.0,0.638,9.468156636535248,0.0
 C1b_mattergen_nomask,M5,,500,500,500,1.0,0.72,3.379471369158475,0.0
 C1b_mattergen_nomask,M6,,500,500,500,1.0,0.64,8.290813051877961,0.0

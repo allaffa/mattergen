@@ -23,6 +23,8 @@ def wilson(ok: np.ndarray, confidence: float = 0.95) -> tuple[float, float]:
     from scipy.stats import norm
 
     n = len(ok)
+    if n == 0:
+        return np.nan, np.nan
     p = float(np.mean(ok))
     z = norm.ppf(0.5 + confidence / 2)
     d = 1 + z * z / n

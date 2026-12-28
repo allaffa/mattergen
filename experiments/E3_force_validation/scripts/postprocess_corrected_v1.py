@@ -52,6 +52,29 @@ def read_mlip() -> pd.DataFrame:
     return data
 
 
+def summarize_e3_force(e3: pd.DataFrame, ensemble: pd.DataFrame) -> pd.DataFrame:
+    requested = e3[e3.campaign.isin(TARGETS)].copy()
+    requested["target_force_rms"] = requested.campaign.map(TARGETS)
+    evaluated = requested.merge(
+        ensemble[["sample_id", "force_rms"]], on="sample_id", how="left",
+        validate="one_to_one",
+    )
+    valid = np.isfinite(evaluated.force_rms)
+    evaluated["log_error"] = np.nan
+    evaluated.loc[valid, "log_error"] = np.log10(
+        evaluated.loc[valid, "force_rms"] / evaluated.loc[valid, "target_force_rms"]
+    ).abs()
+    evaluated["within_2x"] = valid & (evaluated.log_error <= np.log10(2))
+    return evaluated.groupby(["target_force_rms", "campaign", "system_id"]).agg(
+        n=("sample_id", "size"),
+        n_evaluated=("force_rms", "count"),
+        median_force=("force_rms", "median"),
+        median_log_error=("log_error", "median"),
+        within_2x=("within_2x", "mean"),
+        not_evaluable=("force_rms", lambda x: int(x.isna().sum())),
+    ).reset_index()
+
+
 def compare_mlip(data: pd.DataFrame, e1: pd.DataFrame, e3: pd.DataFrame) -> None:
     expected_models = {
         "mace-mp-0-small", "mace-mp-0-medium", "mace-mp-0-large",
@@ -74,17 +97,7 @@ def compare_mlip(data: pd.DataFrame, e1: pd.DataFrame, e3: pd.DataFrame) -> None
     ensemble = ok.groupby(["sample_id", "campaign", "system_id", "chemical_outcome"]).force_rms.median().reset_index()
     ensemble.to_csv(ANALYSIS / "mlip_ensemble_force_rms.csv", index=False)
 
-    e3_ens = e3[e3.campaign.isin(TARGETS)].merge(
-        ensemble[["sample_id", "force_rms"]], on="sample_id", how="left", validate="one_to_one"
-    )
-    e3_ens["target_force_rms"] = e3_ens.campaign.map(TARGETS)
-    e3_ens["log_error"] = np.log10(e3_ens.force_rms / e3_ens.target_force_rms).abs()
-    e3_ens["within_2x"] = e3_ens.log_error <= np.log10(2)
-    e3_summary = e3_ens.groupby(["target_force_rms", "campaign", "system_id"]).agg(
-        n=("sample_id", "size"), median_force=("force_rms", "median"),
-        median_log_error=("log_error", "median"), within_2x=("within_2x", "mean"),
-        not_evaluable=("force_rms", lambda x: x.isna().sum()),
-    ).reset_index()
+    e3_summary = summarize_e3_force(e3, ensemble)
     e3_summary.to_csv(ANALYSIS / "e3_force_summary.csv", index=False)
 
     e1_summary = e1.groupby(["campaign", "system_id"]).agg(

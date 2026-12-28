@@ -1,4 +1,4 @@
 tolerance,n_queries_with_reference_group,n_exhaustive_matches,n_retrieved_matches,false_negatives,recall
-tight,322,26,3,23,0.11538461538461539
-default,322,36,3,33,0.08333333333333333
-loose,322,48,3,45,0.0625
+tight,396,21,3,18,0.14285714285714285
+default,396,37,3,34,0.08108108108108109
+loose,396,43,3,40,0.06976744186046512
