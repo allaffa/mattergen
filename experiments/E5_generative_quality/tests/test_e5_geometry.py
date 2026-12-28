@@ -126,3 +126,5 @@ def test_cross_campaign_overlap_counts_every_pair(tmp_path):
     pairs = set(zip(cross.campaign_a, cross.campaign_b))
     assert pairs == {("A", "B"), ("A", "C"), ("B", "C")}
     assert (cross.n_shared_structures == 1).all()
+    assert (cross.n_cross_pairs == 1).all()
+    assert (cross.n_a_with_match == 1).all() and (cross.n_b_with_match == 1).all()

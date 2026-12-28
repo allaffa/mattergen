@@ -48,7 +48,7 @@ C4_TARGETS = {
     "C4f200_force_only": 2.0,
 }
 # Bump when grouping/matching semantics change so cached metrics are recomputed.
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 
 def sources(campaigns: dict[str, tuple[Path, Path]]) -> pd.DataFrame:
@@ -158,16 +158,26 @@ def _duplicate_worker(args) -> list[dict]:
             "uniqueness": len(represented) / len(idx), "tolerance": tol["name"],
         }]
     # Count distinct structures shared by each campaign pair, independent of input order.
-    cross = {}
+    shared = {}
     for members in campaigns_of:
         for pair in combinations(sorted(members), 2):
-            cross[pair] = cross.get(pair, 0) + 1
+            shared[pair] = shared.get(pair, 0) + 1
+    by_campaign = {}
+    for i in idx:
+        by_campaign.setdefault(table.iloc[int(i)].campaign, []).append(int(i))
     chem, formula, natoms = labels
-    return [{
-        "chemical_system": chem, "formula": formula, "num_atoms": natoms,
-        "campaign_a": pair[0], "campaign_b": pair[1], "n_shared_structures": n,
-        "tolerance": tol["name"],
-    } for pair, n in cross.items()]
+    rows = []
+    for a, b in combinations(sorted(by_campaign), 2):
+        ia, ib = by_campaign[a], by_campaign[b]
+        hits = np.array([[matcher.fit(structure(i), structure(j)) for j in ib] for i in ia])
+        rows.append({
+            "chemical_system": chem, "formula": formula, "num_atoms": natoms,
+            "campaign_a": a, "campaign_b": b, "n_a": len(ia), "n_b": len(ib),
+            "n_a_with_match": int(hits.any(axis=1).sum()), "n_b_with_match": int(hits.any(axis=0).sum()),
+            "n_cross_pairs": int(hits.sum()), "n_shared_structures": shared.get((a, b), 0),
+            "tolerance": tol["name"],
+        })
+    return rows
 
 
 def matching_groups(table: pd.DataFrame, descriptors: np.ndarray) -> pd.DataFrame:
@@ -281,6 +291,7 @@ def cross_campaign_duplicates(table: pd.DataFrame, descriptors: np.ndarray) -> p
         rows = [row for part in pool.map(_duplicate_worker, work, chunksize=1) for row in part]
     columns = [
         "chemical_system", "formula", "num_atoms", "campaign_a", "campaign_b",
+        "n_a", "n_b", "n_a_with_match", "n_b_with_match", "n_cross_pairs",
         "n_shared_structures", "tolerance",
     ]
     return pd.DataFrame(rows, columns=columns)
@@ -692,8 +703,10 @@ def main() -> None:
         "## Cross-campaign duplicate and novelty results",
         "",
         f"Exact default-tolerance matching found {int(cross.loc[cross.tolerance == 'default', 'n_shared_structures'].sum())} "
-        "distinct structures shared by campaign pairs (each pair counted independently). "
-        "The vast majority of generated structures remain distinct.",
+        "distinct structures shared by campaign pairs and "
+        f"{int(cross.loc[cross.tolerance == 'default', 'n_cross_pairs'].sum())} matching cross-campaign structure pairs "
+        "(each campaign pair counted independently; per-side matched-sample counts are in "
+        "`metrics/cross_campaign_duplicates_exhaustive.csv`). The vast majority of generated structures remain distinct.",
         "",
         "## Novelty at the default matching tolerance",
         "",
