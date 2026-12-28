@@ -120,9 +120,10 @@ def compare_mlip(data: pd.DataFrame, e1: pd.DataFrame, e3: pd.DataFrame) -> None
                 "errors": int((data.status != "ok").sum()),
                 "force_targets": {
                     str(t): {
-                        "within_2x": float(
-                            e3_ens[e3_ens.target_force_rms == t].within_2x.mean()
-                        )
+                        "within_2x": float(np.average(
+                            e3_summary[e3_summary.target_force_rms == t].within_2x,
+                            weights=e3_summary[e3_summary.target_force_rms == t].n,
+                        ))
                     }
                     for t in sorted(TARGETS.values())
                 },
