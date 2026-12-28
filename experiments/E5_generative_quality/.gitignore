@@ -1,3 +1,6 @@
 __pycache__/
 metrics/fingerprints.npz
 metrics/structural_descriptors.csv
+metrics/novelty_exhaustive.csv
+metrics/uniqueness_exhaustive.csv
+metrics/structural_validity.csv

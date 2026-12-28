@@ -3,3 +3,4 @@ logs/
 generation/
 mlip_validation/
 manifests/sample_manifest.csv
+metrics/joint_success_by_model.csv
