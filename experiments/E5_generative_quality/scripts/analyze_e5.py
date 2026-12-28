@@ -563,8 +563,6 @@ def main() -> None:
     ).reset_index()
     novelty_default["novelty"] = 1 - novelty_default.matched / novelty_default.searched
     div_complete = div[div.group_type == "complete"]
-    div_matched = div[div.group_type == "matched_formula"]
-    div_matched.to_csv(METRICS / "diversity_matched_formula.csv", index=False)
     diversity_summary = div_complete.groupby(["campaign", "system_id"], dropna=False).agg(
         median_diversity=("median", "median"),
         nearest_neighbor_distance=("nearest_mean", "median"),
@@ -585,7 +583,6 @@ def main() -> None:
         on=["campaign", "system_id", "force_target"], how="left",
     )
     consolidated.to_csv(TABLES / "e5_campaign_summary.csv", index=False)
-    consolidated.to_latex(TABLES / "e5_campaign_summary.tex", index=False, float_format="%.3f")
 
     benchmark_campaigns = [
         "C1b_mattergen_nomask",

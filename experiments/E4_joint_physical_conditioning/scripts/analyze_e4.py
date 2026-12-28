@@ -281,7 +281,6 @@ def main() -> None:
         c4_control.to_csv(METRICS / "c4_force_control.csv", index=False)
         pd.concat([c3_control, c4_control]).to_csv(TABLES / "e4_force_conditioning_comparison.csv", index=False)
         matched = chemistry_matched_force(c3, force, c4, c4_force)
-        matched.to_csv(METRICS / "c3_c4_matched_force.csv", index=False)
         matched.to_csv(TABLES / "e4_c3_c4_matched_force.csv", index=False)
         matched.to_latex(TABLES / "e4_c3_c4_matched_force.tex", index=False, float_format="%.3f")
         correlations = pd.DataFrame(

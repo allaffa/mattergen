@@ -2,3 +2,4 @@ __pycache__/
 logs/
 generation/
 mlip_validation/
+manifests/sample_manifest.csv

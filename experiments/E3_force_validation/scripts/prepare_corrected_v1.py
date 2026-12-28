@@ -22,7 +22,8 @@ E3_RESULTS = E3 / "results_corrected_v1"
 E1_CONFIG = E1 / "configs" / "corrected_v1" / "plan_config_E1V1.json"
 E3_CONFIG = E3 / "configs" / "corrected_v1" / "plan_config_E3V1.json"
 E1_PLAN = E1 / "configs" / "corrected_v1" / "sample_plan_E1V1.csv"
-E3_PLAN = E3 / "configs" / "corrected_v1" / "sample_plan_E3V1.csv"
+# E1V1 and E3V1 share the same seed/atom-count plan.
+E3_PLAN = E1_PLAN
 OUT = E3 / "corrected_v1"
 
 
