@@ -123,7 +123,7 @@ def compare_mlip(data: pd.DataFrame, e1: pd.DataFrame, e3: pd.DataFrame) -> None
 def compare_contacts(e1: pd.DataFrame, e3: pd.DataFrame) -> None:
     frames = []
     for table, root in ((e1, E1), (e3, E3)):
-        paths = sorted(set(table.structure_path))
+        paths = sorted(set(table.loc[table.structure_frame.ge(0), "structure_path"].dropna()))
         with ProcessPoolExecutor(16) as pool:
             rows = [row for part in pool.map(_contacts, [(path, str(root)) for path in paths]) for row in part]
         frames.append(pd.DataFrame(rows, columns=["sample_id", "dmin_over_radii"]))

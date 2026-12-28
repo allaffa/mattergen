@@ -41,6 +41,7 @@ DFT_JOB=$(qsub -N corr-v1-dft -q capacity -l select=8 -l walltime=12:00:00 -o "$
   "${E3}/jobs/e3_vasp_aurora.pbs")
 POST_JOB=$(qsub -N corr-v1-report -q capacity -l select=1 -l walltime=04:00:00 \
   -W depend=afterok:"${MACE_JOB}":"${UMA_JOB}":"${DFT_JOB}" -o "${OUT}/logs/" \
+  -v "REPO_ROOT=${REPO_ROOT}" \
   "${E3}/jobs/corrected_v1_postprocess.pbs")
 
 cat > "${OUT}/scheduled_jobs.json" <<EOF

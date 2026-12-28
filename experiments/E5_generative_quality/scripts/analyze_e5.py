@@ -456,7 +456,9 @@ def load_or_extract_descriptors(
         cached = pd.read_csv(descriptor_path)
         saved = np.load(fingerprint_path, allow_pickle=True)
         if (
-            np.array_equal(cached.sample_id.to_numpy(), saved["sample_id"])
+            "descriptor_config" in saved.files
+            and json.loads(str(saved["descriptor_config"])) == CONFIG["descriptor"]
+            and np.array_equal(cached.sample_id.to_numpy(), saved["sample_id"])
             and len(cached) == len(valid)
             and set(cached.sample_id) == set(valid.sample_id)
         ):
@@ -464,10 +466,13 @@ def load_or_extract_descriptors(
             merged = valid.merge(meta, on="sample_id", validate="1:1")
             position = {sid: i for i, sid in enumerate(saved["sample_id"])}
             return merged, saved["descriptors"][[position[sid] for sid in merged.sample_id]]
-        print("E5 descriptor cache does not match current manifests; recomputing")
+        print("E5 descriptor cache does not match current manifests/config; recomputing")
     valid, x = extract_descriptors(valid)
     valid.to_csv(descriptor_path, index=False)
-    np.savez_compressed(fingerprint_path, descriptors=x, sample_id=valid.sample_id.to_numpy())
+    np.savez_compressed(
+        fingerprint_path, descriptors=x, sample_id=valid.sample_id.to_numpy(),
+        descriptor_config=json.dumps(CONFIG["descriptor"], sort_keys=True),
+    )
     return valid, x
 
 
@@ -541,7 +546,10 @@ def main() -> None:
     fingerprint_path = METRICS / "fingerprints.npz"
     valid, x = load_or_extract_descriptors(valid, descriptor_path, fingerprint_path)
     signature = hashlib.sha256(
-        json.dumps([CACHE_VERSION, CONFIG, sorted(valid.sample_id)], sort_keys=True).encode()
+        json.dumps(
+            [CACHE_VERSION, CONFIG, sorted(valid.sample_id), hashlib.sha256(x.tobytes()).hexdigest()],
+            sort_keys=True,
+        ).encode()
     ).hexdigest()
     signature_path = METRICS / "cache_signature.txt"
     fresh = signature_path.exists() and signature_path.read_text().strip() == signature
@@ -584,8 +592,8 @@ def main() -> None:
     diversity_summary = div_complete.groupby(["campaign", "system_id"], dropna=False).agg(
         median_diversity=("median", "median"),
         nearest_neighbor_distance=("nearest_mean", "median"),
-    ).reset_index()
-    physical = valid.groupby(["campaign", "system_id", "force_target"], dropna=False).agg(
+    ).reset_index().rename(columns={"system_id": "diversity_group"})
+    physical = valid.groupby(["campaign", "system_id", "diversity_group", "force_target"], dropna=False).agg(
         median_volume_per_atom=("volume_per_atom", "median"),
         median_min_distance=("dmin", "median"),
         median_coordination=("coordination_mean", "median"),
@@ -593,7 +601,7 @@ def main() -> None:
     consolidated = (
         physical.merge(validity, on=["campaign", "system_id", "force_target"], how="left")
         .merge(uniqueness, on=["campaign", "system_id"], how="left")
-        .merge(diversity_summary, on=["campaign", "system_id"], how="left")
+        .merge(diversity_summary, on=["campaign", "diversity_group"], how="left")
     )
     campaign_novelty = novelty_default[["campaign", "system_id", "target", "novelty"]]
     consolidated = consolidated.merge(
@@ -619,7 +627,12 @@ def main() -> None:
     nv["novelty"] = 1 - nv.matched / nv.searched
     bench = bench.merge(u[["campaign", "system_id", "uniqueness"]], on=["campaign", "system_id"], how="left")
     bench = bench.merge(ds, on=["campaign", "system_id"], how="left")
-    bench = bench.merge(nv[["campaign", "system_id", "novelty"]], on=["campaign", "system_id"], how="left")
+    bench = bench.merge(
+        nv[["campaign", "system_id", "searched", "matched", "novelty"]].rename(
+            columns={"searched": "novelty_searched", "matched": "novelty_matched"}
+        ),
+        on=["campaign", "system_id"], how="left",
+    )
     bench["novelty"] = bench.novelty.fillna(0)
     bench.to_csv(TABLES / "e5_benchmark_C1_C2_C3low.csv", index=False)
     fig, axes = plt.subplots(2, 2, figsize=(11, 8), sharex=True)

@@ -24,9 +24,9 @@ It is invariant to translation, atom permutation and rigid rotation/translation 
 
 ## Matching and novelty
 
-Descriptors retrieve at most 20 candidates within a standardized-radius threshold. Final duplicate/reference decisions use Pymatgen `StructureMatcher`, including periodic translations, equivalent representations and atom permutations. Three tolerance sets are reported.
+All reported matching is exhaustive Pymatgen `StructureMatcher` comparison (periodic translations, equivalent representations and atom permutations) within compatible chemical-system/formula/atom-count groups; descriptors are not used to shortlist candidates. Uniqueness and the cross-campaign census use the default tolerance; novelty is reported at all three tolerance sets.
 
-An explicit recall check showed that descriptor shortlisting was unsafe for novelty because `StructureMatcher(scale=True)` accepts equivalent strained/scaled cells that can be far apart in local descriptor space. Reported novelty therefore uses exhaustive exact matching within compatible C1 formula/atom-count groups; descriptors only retrieve candidates for duplicate counts and are not used to claim novelty.
+A separate recall experiment (`novelty_recall.csv`) tested a descriptor shortlist (at most 20 candidates within a standardized radius) against exhaustive matching. Its recall was too low because `StructureMatcher(scale=True)` accepts equivalent strained/scaled cells that can be far apart in descriptor space, so the shortlist was discarded and is not used for any reported result.
 
 C1 restored from the deterministic E1 seed plan is the common reference. This is a fair comparison of generative populations, not a relaxed Materials Project/Alexandria corpus. OMat24 training-corpus novelty is explicitly not claimed exhaustive; `configs/e5_config.json` records that limitation.
 
@@ -34,4 +34,4 @@ C1 restored from the deterministic E1 seed plan is the common reference. This is
 
 - Unrelaxed instantaneous configurations are not claims of stable new phases.
 - C4 is unrestricted chemistry and is analyzed without interpreting C3/C4 force differences as isolated causal effects.
-- Descriptor novelty is not substituted for exact Pymatgen matching; descriptors only retrieve candidates.
+- Descriptors are used for diversity, PCA and distribution distances only; uniqueness, cross-campaign duplicates and novelty rely solely on exhaustive Pymatgen matching.
