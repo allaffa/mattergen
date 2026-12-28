@@ -74,7 +74,9 @@ def compare_mlip(data: pd.DataFrame, e1: pd.DataFrame, e3: pd.DataFrame) -> None
     ensemble = ok.groupby(["sample_id", "campaign", "system_id", "chemical_outcome"]).force_rms.median().reset_index()
     ensemble.to_csv(ANALYSIS / "mlip_ensemble_force_rms.csv", index=False)
 
-    e3_ens = ensemble[ensemble.campaign.isin(TARGETS)].copy()
+    e3_ens = e3[e3.campaign.isin(TARGETS)].merge(
+        ensemble[["sample_id", "force_rms"]], on="sample_id", how="left", validate="one_to_one"
+    )
     e3_ens["target_force_rms"] = e3_ens.campaign.map(TARGETS)
     e3_ens["log_error"] = np.log10(e3_ens.force_rms / e3_ens.target_force_rms).abs()
     e3_ens["within_2x"] = e3_ens.log_error <= np.log10(2)

@@ -137,7 +137,10 @@ def joint_curves_by_model(manifest: pd.DataFrame) -> pd.DataFrame:
         pd.concat([pd.read_csv(path) for path in files], ignore_index=True)
         .groupby("model")
     ):
-        force = force[force.campaign.isin(TARGETS)][["sample_id", "campaign", "force_rms"]]
+        force = force[force.campaign.isin(TARGETS)].copy()
+        ok = (force.status == "ok") & pd.to_numeric(force.finite, errors="coerce").fillna(0).astype(bool)
+        force.loc[~ok, "force_rms"] = np.nan
+        force = force[["sample_id", "campaign", "force_rms"]]
         curves = joint_curves(manifest, force)
         curves["model"] = model
         frames.append(curves)
@@ -282,7 +285,7 @@ def main() -> None:
         pd.concat([c3_control, c4_control]).to_csv(TABLES / "e4_force_conditioning_comparison.csv", index=False)
         matched = chemistry_matched_force(c3, force, c4, c4_force)
         matched.to_csv(TABLES / "e4_c3_c4_matched_force.csv", index=False)
-        matched.to_latex(TABLES / "e4_c3_c4_matched_force.tex", index=False, float_format="%.3f")
+        matched.to_latex(TABLES / "e4_c3_c4_matched_force.tex", index=False, float_format="%.3f", escape=True)
         correlations = pd.DataFrame(
             [
                 {
@@ -322,7 +325,7 @@ def main() -> None:
     ]
     summary.to_csv(TABLES / "e4_joint_success_50pct.csv", index=False)
     with pd.option_context("display.max_rows", 10):
-        summary.to_latex(TABLES / "e4_joint_success_50pct.tex", index=False, float_format="%.3f")
+        summary.to_latex(TABLES / "e4_joint_success_50pct.tex", index=False, float_format="%.3f", escape=True)
     consolidated = summary.merge(
         c3_control[["target_force_rms", "system_id", "mae", "n_evaluated"]].rename(
             columns={"target_force_rms": "target"}
@@ -334,7 +337,7 @@ def main() -> None:
          "mae", "force_success", "joint_success", "joint_ci_lo", "joint_ci_hi", "n_evaluated"]
     ].sort_values(["target", "system_id"])
     consolidated.to_csv(TABLES / "e4_consolidated.csv", index=False)
-    consolidated.to_latex(TABLES / "e4_consolidated.tex", index=False, float_format="%.3f")
+    consolidated.to_latex(TABLES / "e4_consolidated.tex", index=False, float_format="%.3f", escape=True)
     figures(chemical, curves, c3_control, c4_control)
     (ROOT / "reports" / "E4_report.md").parent.mkdir(parents=True, exist_ok=True)
     pooled = curves.groupby(["kind", "tolerance"]).apply(

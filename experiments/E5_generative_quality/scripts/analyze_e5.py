@@ -2,9 +2,11 @@
 """E5 structural descriptors, uniqueness, novelty and diversity."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from itertools import combinations
 from pathlib import Path
 
 import matplotlib
@@ -45,6 +47,8 @@ C4_TARGETS = {
     "C4f100_force_only": 1.0,
     "C4f200_force_only": 2.0,
 }
+# Bump when grouping/matching semantics change so cached metrics are recomputed.
+CACHE_VERSION = 2
 
 
 def sources(campaigns: dict[str, tuple[Path, Path]]) -> pd.DataFrame:
@@ -132,23 +136,20 @@ def _duplicate_worker(args) -> list[dict]:
         return structures[index]
 
     represented = []
+    campaigns_of = []
     duplicates = 0
-    cross = {}
     for i in idx:
         found = None
-        for candidate in represented:
+        for k, candidate in enumerate(represented):
             if matcher.fit(structure(int(i)), structure(candidate)):
-                found = candidate
+                found = k
                 break
         if found is None:
             represented.append(int(i))
+            campaigns_of.append({table.iloc[int(i)].campaign})
         else:
             duplicates += 1
-            if mode == "cross":
-                a, b = table.iloc[found].campaign, table.iloc[int(i)].campaign
-                if a != b:
-                    pair = tuple(sorted((a, b)))
-                    cross[pair] = cross.get(pair, 0) + 1
+            campaigns_of[found].add(table.iloc[int(i)].campaign)
     if mode == "within":
         campaign, sid, formula, natoms = labels
         return [{
@@ -156,10 +157,15 @@ def _duplicate_worker(args) -> list[dict]:
             "valid": len(idx), "distinct": len(represented), "duplicates": duplicates,
             "uniqueness": len(represented) / len(idx), "tolerance": tol["name"],
         }]
-    sid, formula, natoms = labels
+    # Count distinct structures shared by each campaign pair, independent of input order.
+    cross = {}
+    for members in campaigns_of:
+        for pair in combinations(sorted(members), 2):
+            cross[pair] = cross.get(pair, 0) + 1
+    chem, formula, natoms = labels
     return [{
-        "system_id": sid, "formula": formula, "num_atoms": natoms,
-        "campaign_a": pair[0], "campaign_b": pair[1], "n_cross_duplicates": n,
+        "chemical_system": chem, "formula": formula, "num_atoms": natoms,
+        "campaign_a": pair[0], "campaign_b": pair[1], "n_shared_structures": n,
         "tolerance": tol["name"],
     } for pair, n in cross.items()]
 
@@ -241,12 +247,12 @@ def novelty(table: pd.DataFrame, descriptors: np.ndarray) -> pd.DataFrame:
     query = table[table.campaign != "C1b_mattergen_nomask"]
     work = []
     for tol in CONFIG["matching"]["tolerances"]:
-        for (campaign, sid, target, formula, natoms), qidx in query.groupby(
-            ["campaign", "system_id", "force_target", "reduced_formula", "num_atoms"], dropna=False
+        for (campaign, sid, target, chem, formula, natoms), qidx in query.groupby(
+            ["campaign", "system_id", "force_target", "chem_key", "reduced_formula", "num_atoms"], dropna=False
         ).groups.items():
             ridx = reference[
                 (reference.reduced_formula == formula) & (reference.num_atoms == natoms)
-                & (reference.system_id == sid)
+                & (reference.chem_key == chem)
             ].index.to_numpy()
             work.append(
                 (
@@ -265,7 +271,7 @@ def cross_campaign_duplicates(table: pd.DataFrame, descriptors: np.ndarray) -> p
     table = table.reset_index(drop=True)
     work = []
     for labels, idx in table.groupby(
-        ["system_id", "reduced_formula", "num_atoms"]
+        ["chem_key", "reduced_formula", "num_atoms"]
     ).groups.items():
         default = next(t for t in CONFIG["matching"]["tolerances"] if t["name"] == "default")
         work.append(("cross", labels, np.asarray(list(idx)), default))
@@ -274,8 +280,8 @@ def cross_campaign_duplicates(table: pd.DataFrame, descriptors: np.ndarray) -> p
     ) as pool:
         rows = [row for part in pool.map(_duplicate_worker, work, chunksize=1) for row in part]
     columns = [
-        "system_id", "formula", "num_atoms", "campaign_a", "campaign_b",
-        "n_cross_duplicates", "tolerance",
+        "chemical_system", "formula", "num_atoms", "campaign_a", "campaign_b",
+        "n_shared_structures", "tolerance",
     ]
     return pd.DataFrame(rows, columns=columns)
 
@@ -285,20 +291,9 @@ def novelty_recall(table: pd.DataFrame, descriptors: np.ndarray) -> pd.DataFrame
     table = table.reset_index(drop=True)
     reference = table[table.campaign == "C1b_mattergen_nomask"]
     query = table[table.campaign != "C1b_mattergen_nomask"]
+    x = StandardScaler().fit_transform(descriptors)
     atom_cache, rows = {}, []
     for tol in CONFIG["matching"]["tolerances"]:
-        matcher = StructureMatcher(
-            ltol=tol["ltol"], stol=tol["stol"], angle_tol=tol["angle_tol"],
-            primitive_cell=True, scale=True,
-        )
-        structure_cache = {}
-
-        def structure(index: int):
-            if index not in structure_cache:
-                structure_cache[index] = AseAtomsAdaptor.get_structure(
-                    _atoms_for_row(table, index, atom_cache)
-                )
-            return structure_cache[index]
         rng = np.random.default_rng(20261227)
         sampled = 0
         exhaustive_matches = 0
@@ -312,7 +307,7 @@ def novelty_recall(table: pd.DataFrame, descriptors: np.ndarray) -> pd.DataFrame
             for qi in qidx[rng.choice(len(qidx), take, replace=False)]:
                 row = table.iloc[qi]
                 ridx = reference[
-                    (reference.system_id == sid)
+                    (reference.chem_key == row.chem_key)
                     & (reference.reduced_formula == row.reduced_formula)
                     & (reference.num_atoms == row.num_atoms)
                 ].index.to_numpy()
@@ -363,20 +358,24 @@ def diversity(table: pd.DataFrame, descriptors: np.ndarray) -> tuple[pd.DataFram
     x = StandardScaler().fit_transform(descriptors)
     rows, distance_rows = [], []
     grouping = [
-        (["campaign", "system_id", "force_target"], "complete"),
-        (["campaign", "system_id", "reduced_formula", "force_target"], "matched_formula"),
+        # C4 chemistry is unrestricted, so its complete population is pooled per target.
+        (["campaign", "diversity_group", "force_target"], "complete"),
+        (["campaign", "system_id", "reduced_formula", "num_atoms", "force_target"], "matched_formula"),
     ]
     for keys, group_type in grouping:
         for labels, idx in table.groupby(keys, dropna=False).groups.items():
             idx = np.asarray(list(idx))
-            values = labels if isinstance(labels, tuple) else (labels,)
-            campaign, sid = values[:2]
-            target = values[-1]
-            formula = values[2] if group_type == "matched_formula" else ""
+            if len(idx) < 5:
+                continue
+            rec = dict(zip(keys, labels))
             metric = pairwise_diversity(x[idx], CONFIG["descriptor"]["pair_sample_size"])
-            if len(idx) >= 5:
-                rows.append({"campaign": campaign, "system_id": sid, "formula": formula,
-                             "target": target, "group_type": group_type, **metric})
+            rows.append({
+                "campaign": rec["campaign"],
+                "system_id": rec.get("system_id", rec.get("diversity_group")),
+                "formula": rec.get("reduced_formula", ""),
+                "num_atoms": rec.get("num_atoms", np.nan),
+                "target": rec["force_target"], "group_type": group_type, **metric,
+            })
     force = table[(table.campaign.str.startswith("C3")) & table.system_id.notna()]
     for sid, group in force.groupby("system_id"):
         scaled = StandardScaler().fit_transform(descriptors[group.index.to_numpy()])
@@ -388,7 +387,7 @@ def diversity(table: pd.DataFrame, descriptors: np.ndarray) -> tuple[pd.DataFram
                 distance_rows.append({"system_id": sid, "target_a": ta, "target_b": tb,
                                       "energy_distance": distribution_distance(va, vb, 512)})
     diversity_columns = [
-        "campaign", "system_id", "formula", "target", "group_type", "n", "n_pairs",
+        "campaign", "system_id", "formula", "num_atoms", "target", "group_type", "n", "n_pairs",
         "mean", "median", "q90", "nearest_mean",
     ]
     distance_columns = ["system_id", "target_a", "target_b", "energy_distance"]
@@ -449,6 +448,29 @@ def figures(table: pd.DataFrame, descriptors: np.ndarray, diversity_table: pd.Da
         plt.close()
 
 
+def load_or_extract_descriptors(
+    valid: pd.DataFrame, descriptor_path: Path, fingerprint_path: Path
+) -> tuple[pd.DataFrame, np.ndarray]:
+    """Reuse cached per-sample descriptors only if they cover exactly the current valid samples."""
+    if descriptor_path.exists() and fingerprint_path.exists():
+        cached = pd.read_csv(descriptor_path)
+        saved = np.load(fingerprint_path, allow_pickle=True)
+        if (
+            np.array_equal(cached.sample_id.to_numpy(), saved["sample_id"])
+            and len(cached) == len(valid)
+            and set(cached.sample_id) == set(valid.sample_id)
+        ):
+            meta = cached[["sample_id", *(c for c in cached.columns if c not in valid.columns)]]
+            merged = valid.merge(meta, on="sample_id", validate="1:1")
+            position = {sid: i for i, sid in enumerate(saved["sample_id"])}
+            return merged, saved["descriptors"][[position[sid] for sid in merged.sample_id]]
+        print("E5 descriptor cache does not match current manifests; recomputing")
+    valid, x = extract_descriptors(valid)
+    valid.to_csv(descriptor_path, index=False)
+    np.savez_compressed(fingerprint_path, descriptors=x, sample_id=valid.sample_id.to_numpy())
+    return valid, x
+
+
 def representative_structures(table: pd.DataFrame, descriptors: np.ndarray) -> pd.DataFrame:
     from ase.visualize.plot import plot_atoms
 
@@ -500,6 +522,8 @@ def main() -> None:
     table = sources(available)
     c4 = table.campaign.str.startswith("C4")
     table.loc[c4, "system_id"] = table.loc[c4, "generated_system"].fillna("other")
+    table["chem_key"] = table.generated_system.fillna("")
+    table["diversity_group"] = table.system_id.where(~c4, "ALL")
     table["force_target"] = table.campaign.map({**TARGETS, **C4_TARGETS})
     valid = table[table.structural_valid.astype(bool) & table.structure_frame.ge(0)].copy()
     validity = table.groupby(["campaign", "system_id", "force_target"], dropna=False).agg(
@@ -515,43 +539,37 @@ def main() -> None:
     reasons.to_csv(METRICS / "structural_invalidity_reasons.csv", index=False)
     descriptor_path = METRICS / "structural_descriptors.csv"
     fingerprint_path = METRICS / "fingerprints.npz"
-    if descriptor_path.exists() and fingerprint_path.exists():
-        valid = pd.read_csv(descriptor_path)
-        saved = np.load(fingerprint_path, allow_pickle=True)
-        if len(valid) != len(saved["sample_id"]) or not np.array_equal(
-            valid.sample_id.to_numpy(), saved["sample_id"]
-        ):
-            raise RuntimeError("saved E5 descriptors do not match the fingerprint index")
-        x = saved["descriptors"]
-    else:
-        valid, x = extract_descriptors(valid)
-        valid.to_csv(descriptor_path, index=False)
-        np.savez_compressed(fingerprint_path, descriptors=x, sample_id=valid.sample_id.to_numpy())
+    valid, x = load_or_extract_descriptors(valid, descriptor_path, fingerprint_path)
+    signature = hashlib.sha256(
+        json.dumps([CACHE_VERSION, CONFIG, sorted(valid.sample_id)], sort_keys=True).encode()
+    ).hexdigest()
+    signature_path = METRICS / "cache_signature.txt"
+    fresh = signature_path.exists() and signature_path.read_text().strip() == signature
+    if not fresh:
+        print("E5 metric cache missing or stale; recomputing all derived metrics")
     unique_path, cross_path, novelty_path = (
         METRICS / "uniqueness_exhaustive.csv",
         METRICS / "cross_campaign_duplicates_exhaustive.csv",
         METRICS / "novelty_exhaustive.csv",
     )
-    unique = pd.read_csv(unique_path) if unique_path.exists() else matching_groups(valid, x)
-    if not unique_path.exists():
-        unique.to_csv(unique_path, index=False)
-    cross = pd.read_csv(cross_path) if cross_path.exists() else cross_campaign_duplicates(valid, x)
-    if not cross_path.exists():
-        cross.to_csv(cross_path, index=False)
-    nov = pd.read_csv(novelty_path) if novelty_path.exists() else novelty(valid, x)
-    if not novelty_path.exists():
-        nov.to_csv(novelty_path, index=False)
     recall_path = METRICS / "novelty_recall.csv"
-    recall = pd.read_csv(recall_path) if recall_path.exists() else novelty_recall(valid, x)
-    if not recall_path.exists():
-        recall.to_csv(recall_path, index=False)
     diversity_path, distance_path = METRICS / "diversity.csv", METRICS / "force_target_distances.csv"
-    if diversity_path.exists() and distance_path.exists():
+    if fresh:
+        unique, cross, nov, recall = (pd.read_csv(p) for p in (unique_path, cross_path, novelty_path, recall_path))
         div, distance = pd.read_csv(diversity_path), pd.read_csv(distance_path)
     else:
+        unique = matching_groups(valid, x)
+        unique.to_csv(unique_path, index=False)
+        cross = cross_campaign_duplicates(valid, x)
+        cross.to_csv(cross_path, index=False)
+        nov = novelty(valid, x)
+        nov.to_csv(novelty_path, index=False)
+        recall = novelty_recall(valid, x)
+        recall.to_csv(recall_path, index=False)
         div, distance = diversity(valid, x)
         div.to_csv(diversity_path, index=False)
         distance.to_csv(distance_path, index=False)
+        signature_path.write_text(signature + "\n")
     uniqueness = unique[unique.tolerance == "default"].groupby(
         ["campaign", "system_id"]
     ).agg(valid=("valid", "sum"), distinct=("distinct", "sum")).reset_index()
@@ -655,9 +673,9 @@ def main() -> None:
         "",
         "## Cross-campaign duplicate and novelty results",
         "",
-        f"Exact default-tolerance matching identified {int(cross.loc[cross.tolerance == 'default', 'n_cross_duplicates'].sum())} "
-        "cross-campaign duplicates. The largest counts occur between C3 target populations and between MatterGen/ChemForceGen campaigns; "
-        "the vast majority of generated structures remain distinct.",
+        f"Exact default-tolerance matching found {int(cross.loc[cross.tolerance == 'default', 'n_shared_structures'].sum())} "
+        "distinct structures shared by campaign pairs (each pair counted independently). "
+        "The vast majority of generated structures remain distinct.",
         "",
         "## Novelty at the default matching tolerance",
         "",

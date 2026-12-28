@@ -80,34 +80,22 @@ def main() -> None:
                str(E3_JOB)]
         jobs.append(subprocess.check_output(cmd, text=True).strip())
     dependency = ":".join(job.split(".")[0] for job in jobs)
-    if jobs:
-        report = subprocess.check_output(
-            ["qsub", "-N", "e4-e5-report", "-q", "capacity", "-l", "select=1",
-             "-l", "walltime=04:00:00", "-W", f"depend=afterok:{dependency}",
-             "-o", str(E4 / "logs"), "-v", f"REPO_ROOT={REPO}",
-             str(E4 / "jobs" / "e4_e5_postprocess.pbs")],
-            text=True,
-        ).strip()
-        e5 = subprocess.check_output(
-            ["qsub", "-N", "e5-structural", "-q", "capacity", "-l", "select=1",
-             "-l", "walltime=12:00:00", "-W", f"depend=afterok:{dependency}",
-             "-o", str(E4 / "logs"), "-v", f"REPO_ROOT={REPO}",
-             str(E5 / "jobs" / "e5_analysis.pbs")],
-            text=True,
-        ).strip()
-    else:
-        report = subprocess.check_output(
-            ["qsub", "-N", "e4-e5-report", "-q", "capacity", "-l", "select=1",
-             "-l", "walltime=04:00:00", "-o", str(E4 / "logs"), "-v", f"REPO_ROOT={REPO}",
-             str(E4 / "jobs" / "e4_e5_postprocess.pbs")],
-            text=True,
-        ).strip()
-        e5 = subprocess.check_output(
-            ["qsub", "-N", "e5-structural", "-q", "capacity", "-l", "select=1",
-             "-l", "walltime=12:00:00", "-o", str(E4 / "logs"), "-v", f"REPO_ROOT={REPO}",
-             str(E5 / "jobs" / "e5_analysis.pbs")],
-            text=True,
-        ).strip()
+    depend = ["-W", f"depend=afterok:{dependency}"] if jobs else []
+    report = subprocess.check_output(
+        ["qsub", "-N", "e4-e5-report", "-q", "capacity", "-l", "select=1",
+         "-l", "walltime=04:00:00", *depend,
+         "-o", str(E4 / "logs"), "-v", f"REPO_ROOT={REPO}",
+         str(E4 / "jobs" / "e4_e5_postprocess.pbs")],
+        text=True,
+    ).strip()
+    # E5's manuscript writer reads E4 metrics, so it must follow the E4 report.
+    e5 = subprocess.check_output(
+        ["qsub", "-N", "e5-structural", "-q", "capacity", "-l", "select=1",
+         "-l", "walltime=12:00:00", "-W", f"depend=afterok:{report.split('.')[0]}",
+         "-o", str(E4 / "logs"), "-v", f"REPO_ROOT={REPO}",
+         str(E5 / "jobs" / "e5_analysis.pbs")],
+        text=True,
+    ).strip()
     jobs += [report, e5]
     (E4 / "scheduled_jobs.json").write_text(json.dumps({"c1": len(c1), "c4": len(c4), "jobs": jobs}, indent=2) + "\n")
     print("C1", len(c1), "C4", len(c4), "jobs", jobs)

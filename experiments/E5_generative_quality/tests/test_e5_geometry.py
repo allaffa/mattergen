@@ -84,11 +84,11 @@ def test_novelty_exactly_searches_compatible_reference_group(tmp_path):
     path = tmp_path / "structures.extxyz"
     ase.io.write(path, [a, b])
     table = pd.DataFrame([
-        {"sample_id": "ref", "campaign": "C1b_mattergen_nomask", "system_id": "M1",
+        {"sample_id": "ref", "campaign": "C1b_mattergen_nomask", "system_id": "M1", "chem_key": "H-He",
          "force_target": np.nan, "reduced_formula": "HHe", "num_atoms": 2,
          "root": str(tmp_path), "structure_path": path.name, "structure_frame": 0},
-        {"sample_id": "query", "campaign": "C2b_chemforcegen_nomask", "system_id": "M1",
-         "force_target": np.nan, "reduced_formula": "HHe", "num_atoms": 2,
+        {"sample_id": "query", "campaign": "C4f001_force_only", "system_id": "H-He", "chem_key": "H-He",
+         "force_target": 0.01, "reduced_formula": "HHe", "num_atoms": 2,
          "root": str(tmp_path), "structure_path": path.name, "structure_frame": 1},
     ])
     result = novelty(table, np.zeros((2, 3)))
@@ -102,12 +102,27 @@ def test_exact_duplicate_census_counts_within_and_across_campaigns(tmp_path):
     path = tmp_path / "duplicates.extxyz"
     ase.io.write(path, [a, a.copy()])
     table = pd.DataFrame([
-        {"sample_id": "a", "campaign": "one", "system_id": "M1", "reduced_formula": "HHe",
+        {"sample_id": "a", "campaign": "one", "system_id": "M1", "chem_key": "H-He", "reduced_formula": "HHe",
          "num_atoms": 2, "root": str(tmp_path), "structure_path": path.name, "structure_frame": 0},
-        {"sample_id": "b", "campaign": "two", "system_id": "M1", "reduced_formula": "HHe",
+        {"sample_id": "b", "campaign": "two", "system_id": "M1", "chem_key": "H-He", "reduced_formula": "HHe",
          "num_atoms": 2, "root": str(tmp_path), "structure_path": path.name, "structure_frame": 1},
     ])
     within = matching_groups(table.iloc[:1], np.zeros((1, 3)))
     assert within.distinct.sum() == 1
     cross = cross_campaign_duplicates(table, np.zeros((2, 3)))
-    assert int(cross.n_cross_duplicates.sum()) == 1
+    assert int(cross.n_shared_structures.sum()) == 1
+
+
+def test_cross_campaign_overlap_counts_every_pair(tmp_path):
+    a = Atoms("HHe", scaled_positions=[[0.2, 0.1, 0.3], [0.7, 0.8, 0.6]], cell=[6, 6, 6], pbc=True)
+    path = tmp_path / "triple.extxyz"
+    ase.io.write(path, [a, a.copy(), a.copy()])
+    table = pd.DataFrame([
+        {"sample_id": c, "campaign": c, "system_id": "M1", "chem_key": "H-He", "reduced_formula": "HHe",
+         "num_atoms": 2, "root": str(tmp_path), "structure_path": path.name, "structure_frame": i}
+        for i, c in enumerate("ABC")
+    ])
+    cross = cross_campaign_duplicates(table, np.zeros((3, 3)))
+    pairs = set(zip(cross.campaign_a, cross.campaign_b))
+    assert pairs == {("A", "B"), ("A", "C"), ("B", "C")}
+    assert (cross.n_shared_structures == 1).all()
