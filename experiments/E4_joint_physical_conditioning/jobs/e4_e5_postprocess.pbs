@@ -1,0 +1,14 @@
+#!/bin/bash
+#PBS -N e4-e5-report
+#PBS -A HydraGNN
+#PBS -q capacity
+#PBS -l select=1
+#PBS -l walltime=04:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+
+set -euo pipefail
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+source "${REPO_ROOT}/experiments/E1_chemical_fidelity/scripts/env_aurora.sh"
+python "${REPO_ROOT}/experiments/E4_joint_physical_conditioning/scripts/collect_c4_mlip.py"
+python "${REPO_ROOT}/experiments/E4_joint_physical_conditioning/scripts/analyze_e4.py"

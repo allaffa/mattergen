@@ -1,0 +1,4 @@
+tolerance,n_queries_with_reference_group,n_exhaustive_matches,n_retrieved_matches,false_negatives,recall
+tight,322,26,3,23,0.11538461538461539
+default,322,36,3,33,0.08333333333333333
+loose,322,48,3,45,0.0625

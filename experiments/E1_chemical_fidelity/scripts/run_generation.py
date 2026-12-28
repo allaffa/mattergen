@@ -194,8 +194,10 @@ class CampaignRuntime:
         from mattergen.common.data.dataset import NumAtomsCrystalDataset
         from mattergen.common.data.transform import SetProperty
 
-        label = system_string(SYSTEMS[sid]["elements"])
-        tf = [SetProperty("chemical_system", label)]
+        tf = []
+        if "chemical_system" not in self.camp_cfg.get("disabled_fields", []):
+            label = system_string(SYSTEMS[sid]["elements"])
+            tf.append(SetProperty("chemical_system", label))
         tf += [SetProperty(k, float(v)) for k, v in self.camp_cfg.get("property_values", {}).items()]
         ds = NumAtomsCrystalDataset(num_atoms=np.asarray(num_atoms), transforms=tf)
         return collate([ds[i] for i in range(len(ds))])
@@ -268,7 +270,8 @@ def write_batch(rt: CampaignRuntime, sid: str, plan_rows: list[dict], res, attem
     torch = rt.torch
     n_atoms, z, frac, cell, timing = res
     c = rt.camp_cfg
-    label = system_string(SYSTEMS[sid]["elements"])
+    chemical_requested = "chemical_system" not in c.get("disabled_fields", [])
+    label = system_string(SYSTEMS[sid]["elements"]) if chemical_requested else None
     tmp = final_dir.with_name(final_dir.name + f".tmp-{os.getpid()}-{int(time.time())}")
     tmp.mkdir(parents=True)
     offsets = np.concatenate([[0], np.cumsum(n_atoms)])
@@ -283,7 +286,7 @@ def write_batch(rt: CampaignRuntime, sid: str, plan_rows: list[dict], res, attem
         try:
             st = make_structure(lengths=lengths[i], angles=angles[i], atom_types=zi.astype(int), frac_coords=fi)
             at = AseAtomsAdaptor.get_atoms(st)
-            at.info.update({"sample_id": ids[i], "campaign": rt.campaign, "requested_system": label, "seed": int(r["seed"]), "batch_seed": int(r["batch_seed"])})
+            at.info.update({"sample_id": ids[i], "campaign": rt.campaign, "requested_system": label or "", "seed": int(r["seed"]), "batch_seed": int(r["batch_seed"])})
             frame_of[i] = len(atoms_list)
             atoms_list.append(at)
         except Exception as e:  # noqa: BLE001 - invalid configurations are legitimate outcomes
@@ -300,7 +303,7 @@ def write_batch(rt: CampaignRuntime, sid: str, plan_rows: list[dict], res, attem
     for i, r in enumerate(plan_rows):
         ev = store.evaluate_arrays(label, frac[offsets[i] : offsets[i + 1]], cell[i], z[offsets[i] : offsets[i + 1]], int(n_atoms[i]))
         row = {
-            "sample_id": ids[i], "campaign": rt.campaign, "system_id": sid, "requested_system": label,
+            "sample_id": ids[i], "campaign": rt.campaign, "system_id": sid, "requested_system": label or "",
             "model_id": rt.model_key, "checkpoint_path": rt.ckpt["checkpoint_path"], "checkpoint_sha256": rt.ckpt["sha256"],
             "num_atoms_requested": r["num_atoms"], "num_atoms": int(n_atoms[i]), "seed": r["seed"],
             "batch_index": r["batch_index"], "batch_seed": r["batch_seed"], "index_in_batch": r["index_in_batch"],
@@ -326,7 +329,8 @@ def write_batch(rt: CampaignRuntime, sid: str, plan_rows: list[dict], res, attem
 
 
 def write_failed_batch(rt: CampaignRuntime, sid: str, plan_rows: list[dict], reason: str, attempts: int, results_root: Path, final_dir: Path):
-    label = system_string(SYSTEMS[sid]["elements"])
+    chemical_requested = "chemical_system" not in getattr(rt, "camp_cfg", {}).get("disabled_fields", [])
+    label = system_string(SYSTEMS[sid]["elements"]) if chemical_requested else ""
     tmp = final_dir.with_name(final_dir.name + f".tmp-{os.getpid()}-{int(time.time())}")
     tmp.mkdir(parents=True)
     env = env_info()

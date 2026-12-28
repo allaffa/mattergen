@@ -3,5 +3,6 @@ logs/
 results/
 results_smoke/
 analysis/sample_manifest_*
+analysis_corrected_v1/sample_manifest*
 .pydeps/
 results_guidance/

@@ -1,0 +1,10 @@
+{
+  "n_rows_per_campaign": 500,
+  "n_requested_total": 2500,
+  "source_rows": 4000,
+  "source_sample_median": 11.0,
+  "c4_median": 11.0,
+  "source_sample_mean": 10.72325,
+  "c4_mean": 10.604,
+  "seed": 20261227
+}

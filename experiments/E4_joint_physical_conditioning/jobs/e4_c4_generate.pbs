@@ -1,0 +1,18 @@
+#!/bin/bash
+#PBS -N e4-c4-generate
+#PBS -A HydraGNN
+#PBS -q debug-scaling
+#PBS -l select=2
+#PBS -l walltime=01:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+E4="${REPO_ROOT}/experiments/E4_joint_physical_conditioning"
+exec env \
+  PLAN_CONFIG="${E4}/configs/plan_config_E4V1.json" \
+  PLAN_CSV="${E4}/configs/sample_plan_E4V1.csv" \
+  RESULTS_ROOT="${E4}/generation" \
+  CAMPAIGNS="C4f001_force_only:C4f010_force_only:C4f050_force_only:C4f100_force_only:C4f200_force_only" \
+  SYSTEMS="M1" \
+  bash "${REPO_ROOT}/experiments/E1_chemical_fidelity/jobs/e1_generate_aurora.pbs"

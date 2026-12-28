@@ -1,0 +1,125 @@
+[
+  {
+    "Job_Name": "e4-c4",
+    "resources_used.walltime": "00:36:57",
+    "job_state": "F",
+    "queue": "debug-scaling",
+    "Resource_List.nodect": "2",
+    "Resource_List.walltime": "01:00:00",
+    "Exit_status": "0",
+    "job": "9271471"
+  },
+  {
+    "Job_Name": "e4-e5-prepare",
+    "job_state": "F",
+    "queue": "capacity",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "01:00:00",
+    "job": "9271483",
+    "note": "cancelled before execution and resubmitted to debug as 9271689"
+  },
+  {
+    "Job_Name": "e5-c1-restore",
+    "resources_used.walltime": "00:43:50",
+    "job_state": "F",
+    "queue": "debug-scaling",
+    "Resource_List.nodect": "4",
+    "Resource_List.walltime": "01:00:00",
+    "Exit_status": "0",
+    "job": "9271491"
+  },
+  {
+    "Job_Name": "e4-c4-mace",
+    "resources_used.walltime": "00:03:40",
+    "job_state": "F",
+    "queue": "debug",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "01:00:00",
+    "Exit_status": "0",
+    "job": "9271558"
+  },
+  {
+    "Job_Name": "e4-c4-uma",
+    "resources_used.walltime": "00:02:37",
+    "job_state": "F",
+    "queue": "debug-scaling",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "01:00:00",
+    "Exit_status": "0",
+    "job": "9271559"
+  },
+  {
+    "Job_Name": "e4-e5-prepare",
+    "resources_used.walltime": "00:00:08",
+    "job_state": "F",
+    "queue": "debug",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "00:30:00",
+    "Exit_status": "0",
+    "job": "9271689"
+  },
+  {
+    "Job_Name": "e4-e5-report",
+    "job_state": "F",
+    "queue": "capacity",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "04:00:00",
+    "job": "9271703",
+    "note": "redundant E4 report cancelled after local postprocessing"
+  },
+  {
+    "Job_Name": "e5-structural",
+    "resources_used.walltime": "00:00:00",
+    "job_state": "F",
+    "queue": "capacity",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "12:00:00",
+    "Exit_status": "1",
+    "job": "9271704",
+    "note": "PBS path error"
+  },
+  {
+    "Job_Name": "e5-structural",
+    "resources_used.walltime": "00:00:13",
+    "job_state": "F",
+    "queue": "capacity",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "04:00:00",
+    "Exit_status": "1",
+    "job": "9271758",
+    "note": "descriptor no-neighbor edge case"
+  },
+  {
+    "Job_Name": "e5-structural",
+    "resources_used.walltime": "00:05:51",
+    "job_state": "F",
+    "queue": "capacity",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "04:00:00",
+    "Exit_status": "1",
+    "job": "9271787",
+    "note": "diversity column-name error"
+  },
+  {
+    "Job_Name": "e5-structural",
+    "resources_used.walltime": "00:07:42",
+    "job_state": "F",
+    "queue": "capacity",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "04:00:00",
+    "Exit_status": "1",
+    "job": "9271832",
+    "note": "benchmark column-name error"
+  },
+  {
+    "Job_Name": "e5-final",
+    "resources_used.walltime": "00:00:35",
+    "job_state": "F",
+    "queue": "capacity",
+    "Resource_List.nodect": "1",
+    "Resource_List.walltime": "01:00:00",
+    "Exit_status": "0",
+    "job": "9271897",
+    "note": "successful E5 restart from persisted artifacts"
+  }
+]

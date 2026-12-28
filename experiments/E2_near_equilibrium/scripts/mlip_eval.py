@@ -127,6 +127,9 @@ def main():
             try:
                 if at.get_volume() / len(at) < args.min_volume_per_atom:
                     raise ValueError(f"collapsed cell: {at.get_volume() / len(at):.3g} A^3/atom")
+                # Z = 101 is the unresolved mask token; as an out-of-range index it aborts UMA on XPU, which try/except cannot catch.
+                if at.numbers.max() > 100:
+                    raise ValueError(f"atomic number {at.numbers.max()} is not a readable element")
                 rec |= evaluate(calc, at) | {"status": "ok", "error": ""}
             except Exception as e:  # noqa: BLE001 - unsupported elements etc. are recorded, not fatal
                 rec |= {"status": "error", "error": f"{type(e).__name__}: {e}"[:300]}
