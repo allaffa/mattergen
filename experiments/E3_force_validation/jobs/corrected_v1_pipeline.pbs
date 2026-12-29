@@ -1,0 +1,57 @@
+#!/bin/bash
+#PBS -N corrected-v1-pipeline
+#PBS -A HydraGNN
+#PBS -q capacity
+#PBS -l select=1
+#PBS -l walltime=04:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+
+set -euo pipefail
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+E1="${REPO_ROOT}/experiments/E1_chemical_fidelity"
+E2="${REPO_ROOT}/experiments/E2_near_equilibrium"
+E3="${REPO_ROOT}/experiments/E3_force_validation"
+OUT="${E3}/corrected_v1"
+MODEL="${E1}/checkpoints/chemforcegen_corrected_v1/checkpoints/last.ckpt"
+source "${E1}/scripts/env_aurora.sh"
+
+python "${E3}/scripts/prepare_corrected_v1.py"
+
+VASP_POTCAR_DIR="${VASP_POTCAR_DIR:-/lus/flare/projects/HydraGNN/mlupopa/AgenticAI4Materials/matsim-agents/external/vasp6/potcar}"
+export VASP_POTCAR_DIR
+(umask 077; python "${E3}/scripts/make_omat24_inputs.py" \
+    --subset "${OUT}/configs/dft_subset.csv" \
+    --out "${OUT}/results/dft_omat24")
+
+MACE="mace-mp-0-small:mace-mp-0-medium:mace-mp-0-large:mace-mp-0b-small:mace-mp-0b-medium:mace-mp-0b2-small:mace-mp-0b2-medium:mace-mp-0b2-large:mace-mp-0b3-medium:mace-mpa-0-medium:mace-omat-0-small:mace-omat-0-medium:mace-matpes-pbe-0:mace-matpes-r2scan-0:mace-mh-0-omat:mace-mh-1-omat"
+UMA="uma-s-1p1-omat:uma-s-1p2-omat:uma-s-1p2p1-omat:uma-m-1p1-omat"
+MANIFESTS="${E1}/analysis_corrected_v1/sample_manifest.csv:${E3}/analysis_corrected_v1/sample_manifest.csv"
+ROOTS="${E1}:${E3}"
+
+mkdir -p "${OUT}/logs"
+MACE_JOB=$(qsub -N corr-v1-mace -q debug -l select=1 -l walltime=01:00:00 -o "${OUT}/logs/" \
+  -v "REPO_ROOT=${REPO_ROOT},BACKEND=mace,MODELS=${MACE},MANIFESTS=${MANIFESTS},ROOTS=${ROOTS},OUT=${OUT}/results/mlip,MIN_VOLUME_PER_ATOM=0.5" \
+  "${E3}/jobs/e3_mlip_aurora.pbs")
+UMA_JOB=$(qsub -N corr-v1-uma -q debug -l select=1 -l walltime=01:00:00 -o "${OUT}/logs/" \
+  -v "REPO_ROOT=${REPO_ROOT},BACKEND=uma,MODELS=${UMA},MANIFESTS=${MANIFESTS},ROOTS=${ROOTS},OUT=${OUT}/results/mlip,MIN_VOLUME_PER_ATOM=0.5" \
+  "${E3}/jobs/e3_mlip_aurora.pbs")
+DFT_JOB=$(qsub -N corr-v1-dft -q capacity -l select=8 -l walltime=12:00:00 -o "${OUT}/logs/" \
+  -v "REPO_ROOT=${REPO_ROOT},DFT_ROOT=${OUT}/results/dft_omat24,VASP_TIMEOUT=3000,WALL_SECONDS=43200" \
+  "${E3}/jobs/e3_vasp_aurora.pbs")
+POST_JOB=$(qsub -N corr-v1-report -q capacity -l select=1 -l walltime=04:00:00 \
+  -W depend=afterok:"${MACE_JOB}":"${UMA_JOB}":"${DFT_JOB}" -o "${OUT}/logs/" \
+  -v "REPO_ROOT=${REPO_ROOT}" \
+  "${E3}/jobs/corrected_v1_postprocess.pbs")
+
+cat > "${OUT}/scheduled_jobs.json" <<EOF
+{
+  "mace": "${MACE_JOB}",
+  "uma": "${UMA_JOB}",
+  "dft": "${DFT_JOB}",
+  "postprocess": "${POST_JOB}",
+  "checkpoint": "${MODEL}",
+  "checkpoint_sha256": "$(sha256sum "${MODEL}" | cut -d' ' -f1)"
+}
+EOF
+echo "MACE_JOB=${MACE_JOB} UMA_JOB=${UMA_JOB} DFT_JOB=${DFT_JOB} POST_JOB=${POST_JOB}"

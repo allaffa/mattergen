@@ -1,0 +1,26 @@
+{
+  "descriptor": {
+    "rdf_cutoff": 6.0,
+    "rdf_bins": 32,
+    "pair_sample_size": 10000,
+    "pca_seed": 20261227
+  },
+  "matching": {
+    "candidate_neighbors": 20,
+    "candidate_standardized_radius": 1.5,
+    "tolerances": [
+      {"name": "tight", "ltol": 0.05, "stol": 0.10, "angle_tol": 2.0},
+      {"name": "default", "ltol": 0.10, "stol": 0.20, "angle_tol": 5.0},
+      {"name": "loose", "ltol": 0.20, "stol": 0.30, "angle_tol": 10.0}
+    ]
+  },
+  "novelty": {
+    "primary_reference": "C1b_mattergen_nomask restored from the deterministic E1 seed plan",
+    "interpretation": "common C1 reference for C2/C3/C4; not a relaxed Materials Project/Alexandria corpus",
+    "omat24": {
+      "status": "not exhaustive",
+      "searched_configurations": 0,
+      "limitation": "The ADIOS OMat24 corpus is large; exhaustive novelty is outside the current indexed workflow."
+    }
+  }
+}

@@ -1,0 +1,13 @@
+#!/bin/bash
+#PBS -N corrected-v1-report
+#PBS -A HydraGNN
+#PBS -q capacity
+#PBS -l select=1
+#PBS -l walltime=04:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+
+set -euo pipefail
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+source "${REPO_ROOT}/experiments/E1_chemical_fidelity/scripts/env_aurora.sh"
+python "${REPO_ROOT}/experiments/E3_force_validation/scripts/postprocess_corrected_v1.py"

@@ -1,0 +1,31 @@
+{
+  "c1": 4000,
+  "c4": 2500,
+  "jobs": [
+    "9271897.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov"
+  ],
+  "report": "completed locally; queued duplicate 9271703 cancelled",
+  "attempted_jobs": [
+    "9271471",
+    "9271491",
+    "9271483",
+    "9271558",
+    "9271559",
+    "9271689",
+    "9271703",
+    "9271704",
+    "9271758",
+    "9271787",
+    "9271832",
+    "9271897"
+  ],
+  "notes": {
+    "9271483": "cancelled before execution and resubmitted to debug as 9271689",
+    "9271703": "redundant E4 report cancelled after local postprocessing",
+    "9271704": "PBS path error",
+    "9271758": "descriptor no-neighbor edge case",
+    "9271787": "diversity column-name error",
+    "9271832": "benchmark column-name error",
+    "9271897": "successful E5 restart from persisted artifacts"
+  }
+}

@@ -5,3 +5,4 @@ results/
 results_smoke/
 logs/
 analysis/sample_manifest_*
+analysis_corrected_v1/sample_manifest*

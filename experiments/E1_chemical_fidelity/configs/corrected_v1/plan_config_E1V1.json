@@ -1,0 +1,63 @@
+{
+  "experiment_id": "E1_chemical_fidelity_corrected_v1",
+  "plan_id": "E1V1",
+  "base_seed": 20261226,
+  "n_samples_per_system": 500,
+  "batch_size": 125,
+  "max_attempts_per_batch": 3,
+  "atom_counts": {
+    "source_dataset": "OMat24-v2",
+    "stats_file": "dataset_statistics/omat24_chemsys_stats.json",
+    "max_atoms": 20,
+    "min_atoms": "n_elements",
+    "min_support_count": 100,
+    "fallback_order": [
+      "exact_system",
+      "superset_systems",
+      "global_omat24"
+    ]
+  },
+  "sampling": {
+    "N": 1000,
+    "n_steps_corrector": 1,
+    "guidance_scale": 2.0,
+    "sampling_config_dir": "sampling_conf",
+    "sampling_config_name": "default",
+    "precision": "float32",
+    "record_trajectories": false
+  },
+  "models": {
+    "chemforcegen": {
+      "model_path": "experiments/E1_chemical_fidelity/checkpoints/chemforcegen_corrected_v1",
+      "load_epoch": "last",
+      "source": "ChemForceGen corrected v1: corrected OMat24 lattice, global step 51750, SHA256 a27572ea950d32a854743bf1261ca2bd29fe333aec8b3647235161f9866068e2",
+      "source_sha256": "a27572ea950d32a854743bf1261ca2bd29fe333aec8b3647235161f9866068e2",
+      "conditioning_fields_trained": [
+        "chemical_system",
+        "force_rms"
+      ]
+    }
+  },
+  "campaigns": {
+    "C2_chemforcegen": {
+      "model": "chemforcegen",
+      "properties": [
+        "chemical_system"
+      ],
+      "disabled_fields": [
+        "force_rms"
+      ],
+      "element_mask": true
+    },
+    "C2b_chemforcegen_nomask": {
+      "model": "chemforcegen",
+      "properties": [
+        "chemical_system"
+      ],
+      "disabled_fields": [
+        "force_rms"
+      ],
+      "element_mask": false
+    }
+  }
+}

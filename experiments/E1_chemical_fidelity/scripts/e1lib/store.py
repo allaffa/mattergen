@@ -47,24 +47,24 @@ def is_complete(path: Path) -> bool:
 
 
 # ----------------------------------------------------------------------------- manifest rows
-def evaluate_arrays(requested: str, frac_coords, cell, atomic_numbers, num_atoms: int) -> dict:
+def evaluate_arrays(requested: str | None, frac_coords, cell, atomic_numbers, num_atoms: int) -> dict:
     """Chemical + structural evaluation of one generated configuration (geometry untouched)."""
     valid, issues = check_structure(frac_coords, cell, atomic_numbers, num_atoms)
     z = np.asarray(atomic_numbers).reshape(-1)
     z_int = np.rint(z.astype(np.float64)).astype(int) if np.all(np.isfinite(z.astype(np.float64))) else None
     gen = generated_elements(z_int.tolist()) if z_int is not None else None
-    req = parse_elements(requested)
-    outcome = classify(req, gen)
+    req = parse_elements(requested) if requested is not None else None
+    outcome = classify(req, gen) if req is not None else UNEVALUABLE
     out = {
         "structural_valid": bool(valid),
         "structural_issues": ";".join(issues),
-        "chemical_outcome": outcome,
+        "chemical_outcome": outcome if req is not None else "not_requested",
         "generated_elements": ";".join(sorted(gen)) if gen is not None else "",
         "generated_system": system_string(gen) if gen is not None else "",
         "composition": json.dumps(composition_counts(z_int.tolist())) if gen is not None else "",
         "reduced_formula": reduced_formula(composition_counts(z_int.tolist())) if gen is not None else "",
-        "missing_elements": ";".join(sorted(req - gen)) if gen is not None else "",
-        "unwanted_elements": ";".join(sorted(gen - req)) if gen is not None else "",
+        "missing_elements": ";".join(sorted(req - gen)) if req is not None and gen is not None else "",
+        "unwanted_elements": ";".join(sorted(gen - req)) if req is not None and gen is not None else "",
     }
     return out
 

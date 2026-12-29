@@ -1,0 +1,12 @@
+#!/bin/bash
+#PBS -N e4-e5-prepare
+#PBS -A HydraGNN
+#PBS -q capacity
+#PBS -l select=1
+#PBS -l walltime=01:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+source "${REPO_ROOT}/experiments/E1_chemical_fidelity/scripts/env_aurora.sh"
+exec python "${REPO_ROOT}/experiments/E4_joint_physical_conditioning/scripts/prepare_e45.py"

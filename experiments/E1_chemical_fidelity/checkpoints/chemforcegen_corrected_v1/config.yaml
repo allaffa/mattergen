@@ -1,0 +1,212 @@
+auto_resume: false
+checkpoint_path: /lus/flare/projects/HydraGNN/mlupopa/mattergen/outputs/omat24-corrective-ep71-lr2.5e-5/start/start.ckpt
+data_module:
+  _recursive_: true
+  _target_: mattergen.common.data.datamodule.CrystDataModule
+  average_density: 0.05
+  batch_size:
+    train: 32
+    val: 32
+  dataset_transforms:
+  - _partial_: true
+    _target_: mattergen.common.data.dataset_transform.filter_sparse_properties
+  max_epochs: 50000
+  num_workers:
+    train: 8
+    val: 8
+  properties:
+  - force_rms
+  root_dir: /lus/flare/projects/HydraGNN/mlupopa/mattergen-retrain/mattergen/../datasets/OMat24-v2.bp
+  train_dataset:
+    _target_: mattergen.common.data.dataset.CrystalDataset.from_adios_file_hydragnn
+    data_path: /lus/flare/projects/HydraGNN/mlupopa/mattergen-retrain/mattergen/../datasets/OMat24-v2.bp
+    dataset_transforms:
+    - _partial_: true
+      _target_: mattergen.common.data.dataset_transform.filter_sparse_properties
+    properties:
+    - force_rms
+    split: trainset
+    transforms:
+    - _partial_: true
+      _target_: mattergen.common.data.transform.symmetrize_lattice
+    - _partial_: true
+      _target_: mattergen.common.data.transform.set_chemical_system_string
+  transforms:
+  - _partial_: true
+    _target_: mattergen.common.data.transform.symmetrize_lattice
+  - _partial_: true
+    _target_: mattergen.common.data.transform.set_chemical_system_string
+  val_dataset:
+    _target_: mattergen.common.data.dataset.CrystalDataset.from_adios_file_hydragnn
+    data_path: /lus/flare/projects/HydraGNN/mlupopa/mattergen-retrain/mattergen/../datasets/OMat24-v2.bp
+    dataset_transforms:
+    - _partial_: true
+      _target_: mattergen.common.data.dataset_transform.filter_sparse_properties
+    properties:
+    - force_rms
+    split: valset
+    transforms:
+    - _partial_: true
+      _target_: mattergen.common.data.transform.symmetrize_lattice
+    - _partial_: true
+      _target_: mattergen.common.data.transform.set_chemical_system_string
+load_original: false
+model_module:
+  _target_: mattergen.diffusion.model_module.DiffusionModelModule
+  diffusion_module:
+    _target_: mattergen.diffusion.diffusion_module.DiffusionModule
+    corruption:
+      _target_: mattergen.diffusion.corruption.multi_corruption.MultiCorruption
+      discrete_corruptions:
+        atomic_numbers:
+          _target_: mattergen.diffusion.corruption.d3pm_corruption.D3PMCorruption
+          d3pm:
+            _target_: mattergen.diffusion.d3pm.d3pm.MaskDiffusion
+            dim: 101
+            schedule:
+              _target_: mattergen.diffusion.d3pm.d3pm.create_discrete_diffusion_schedule
+              kind: standard
+              num_steps: 1000
+          offset: 1
+      sdes:
+        cell:
+          _target_: mattergen.common.diffusion.corruption.LatticeVPSDE.from_vpsde_config
+          vpsde_config:
+            beta_max: 20
+            beta_min: 0.1
+            limit_density: 0.05
+            limit_var_scaling_constant: 0.25
+        pos:
+          _target_: mattergen.common.diffusion.corruption.NumAtomsVarianceAdjustedWrappedVESDE
+          limit_info_key: num_atoms
+          sigma_max: 5.0
+          wrapping_boundary: 1.0
+    loss_fn:
+      _target_: mattergen.common.loss.MaterialsLoss
+      d3pm_hybrid_lambda: 0.01
+      include_atomic_numbers: true
+      include_cell: true
+      include_pos: true
+      reduce: sum
+      weights:
+        atomic_numbers: 1.0
+        cell: 1.0
+        pos: 0.1
+    model:
+      _target_: mattergen.denoiser.GemNetTDenoiser
+      atom_type_diffusion: mask
+      denoise_atom_types: true
+      gemnet:
+        _target_: mattergen.common.gemnet.gemnet.GemNetT
+        atom_embedding:
+          _target_: mattergen.common.gemnet.layers.embedding_block.AtomEmbedding
+          emb_size: 512
+          with_mask_type: true
+        cutoff: 7.0
+        emb_size_atom: 512
+        emb_size_edge: 512
+        latent_dim: 1536
+        max_cell_images_per_dim: 5
+        max_neighbors: 50
+        num_blocks: 4
+        num_targets: 1
+        otf_graph: true
+        regress_stress: true
+        scale_file: /lus/flare/projects/HydraGNN/mlupopa/mattergen-retrain/mattergen/common/gemnet/gemnet-dT.json
+      hidden_dim: 512
+      property_embeddings:
+        chemical_system:
+          _target_: mattergen.property_embeddings.PropertyEmbedding
+          conditional_embedding_module:
+            _target_: mattergen.property_embeddings.ChemicalSystemMultiHotEmbedding
+            hidden_dim: 512
+          name: chemical_system
+          scaler:
+            _target_: torch.nn.Identity
+          unconditional_embedding_module:
+            _target_: mattergen.property_embeddings.EmbeddingVector
+            hidden_dim: 512
+        force_rms:
+          _target_: mattergen.property_embeddings.PropertyEmbedding
+          conditional_embedding_module:
+            _target_: mattergen.diffusion.model_utils.NoiseLevelEncoding
+            d_model: 512
+          name: force_rms
+          scaler:
+            _target_: mattergen.common.utils.data_utils.StandardScalerTorch
+            log10_transform: true
+            means: 0.09097193
+            stds: 0.4869747
+          unconditional_embedding_module:
+            _target_: mattergen.property_embeddings.EmbeddingVector
+            hidden_dim: 512
+      property_embeddings_adapt: {}
+    pre_corruption_fn:
+      _target_: mattergen.property_embeddings.SetEmbeddingType
+      dropout_fields_iid: true
+      p_unconditional: 0.3
+  optimizer_partial:
+    _partial_: true
+    _target_: torch.optim.Adam
+    lr: 0.0001
+  scheduler_partials:
+  - end_step: 2000
+    frequency: 1
+    interval: step
+    scheduler:
+      _partial_: true
+      _target_: torch.optim.lr_scheduler.LinearLR
+      end_factor: 1.0
+      start_factor: 0.01
+      total_iters: 2000
+    start_step: 1
+  - frequency: 1
+    interval: epoch
+    monitor: loss_val
+    scheduler:
+      _partial_: true
+      _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+      cooldown: 1
+      eps: 1.0e-08
+      factor: 0.5
+      min_lr: 1.0e-06
+      mode: min
+      patience: 2
+      threshold: 0.001
+      threshold_mode: rel
+native_trainer:
+  amp_dtype: float16
+  debug_ddp: false
+  debug_ddp_steps: 2
+  distributed_backend: auto
+  empty_cache_every_n_steps: 100
+  find_unused_parameters: true
+  gradient_as_bucket_view: true
+  log_every_n_steps: 10
+  restore_scheduler_states: true
+  set_property_scalers: true
+  static_graph: false
+  step_timing_every_n_steps: 50
+  sync_batch_norm: false
+  use_amp: false
+params: {}
+trainer:
+  accelerator: gpu
+  accumulate_grad_batches: 1
+  check_val_every_n_epoch: 1
+  checkpoint:
+    every_n_epochs: 1
+    every_n_train_steps: 250
+    filename: '{epoch}-{loss_val:.2f}'
+    mode: min
+    monitor: loss_val
+    save_last: true
+    save_top_k: 1
+  devices: 8
+  gradient_clip_algorithm: value
+  gradient_clip_val: 0.5
+  max_epochs: 50000
+  num_nodes: 16
+  precision: 32
+  strategy: auto
+trainer_backend: native_ddp
