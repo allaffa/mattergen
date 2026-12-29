@@ -51,3 +51,4 @@ Joint success is not limited by a single universal failure mode. Structural vali
 The C3 DFT subset is conditional on exact chemistry and structural validity. It is not used as an unbiased estimate for the whole requested population. There are 440 C3 system/target/tolerance entries from converged DFT calculations. E3 provided a stratified random DFT subset and no separate high-MLIP-disagreement or large-error subset; those requested E4 comparisons are therefore unavailable and are not fabricated.
 
 See `metrics/` and `tables/` for sample-level aggregates and uncertainty intervals.
+
