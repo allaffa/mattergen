@@ -1,0 +1,156 @@
+{
+  "dataset_name": "OMat24-v2",
+  "repository_path": "/lus/flare/projects/HydraGNN/mlupopa/mattergen/datasets/OMat24-v2.bp",
+  "resolved_path": "/lus/flare/projects/HydraGNN/SC26-dataset/OMat24-v2.bp",
+  "format": "ADIOS2 BP",
+  "adios2_version": "2.10.2",
+  "total_bytes": 753359937080,
+  "file_count": 29,
+  "files": [
+    {
+      "name": "data.0",
+      "bytes": 11021456704
+    },
+    {
+      "name": "data.1",
+      "bytes": 11010899440
+    },
+    {
+      "name": "data.10",
+      "bytes": 22343270320
+    },
+    {
+      "name": "data.11",
+      "bytes": 17550414128
+    },
+    {
+      "name": "data.12",
+      "bytes": 20844850464
+    },
+    {
+      "name": "data.13",
+      "bytes": 22211550656
+    },
+    {
+      "name": "data.14",
+      "bytes": 25261360128
+    },
+    {
+      "name": "data.15",
+      "bytes": 41641734400
+    },
+    {
+      "name": "data.16",
+      "bytes": 55335085440
+    },
+    {
+      "name": "data.17",
+      "bytes": 52927349104
+    },
+    {
+      "name": "data.18",
+      "bytes": 53458328352
+    },
+    {
+      "name": "data.19",
+      "bytes": 56185467696
+    },
+    {
+      "name": "data.2",
+      "bytes": 12497156864
+    },
+    {
+      "name": "data.20",
+      "bytes": 57335772016
+    },
+    {
+      "name": "data.21",
+      "bytes": 55944587952
+    },
+    {
+      "name": "data.22",
+      "bytes": 48910214704
+    },
+    {
+      "name": "data.23",
+      "bytes": 39916916400
+    },
+    {
+      "name": "data.24",
+      "bytes": 40689143808
+    },
+    {
+      "name": "data.3",
+      "bytes": 15961625840
+    },
+    {
+      "name": "data.4",
+      "bytes": 16287106608
+    },
+    {
+      "name": "data.5",
+      "bytes": 13561752240
+    },
+    {
+      "name": "data.6",
+      "bytes": 13115862096
+    },
+    {
+      "name": "data.7",
+      "bytes": 14245342272
+    },
+    {
+      "name": "data.8",
+      "bytes": 15352919984
+    },
+    {
+      "name": "data.9",
+      "bytes": 19745356128
+    },
+    {
+      "name": "md.0",
+      "bytes": 4246408
+    },
+    {
+      "name": "md.idx",
+      "bytes": 3330
+    },
+    {
+      "name": "mmd.0",
+      "bytes": 10216
+    },
+    {
+      "name": "profiling.json",
+      "bytes": 153382
+    }
+  ],
+  "splits": {
+    "trainset": {
+      "structures": 84550587,
+      "natoms_shape": "{84550587}",
+      "atomic_numbers_shape": "{1606692798, 1}"
+    },
+    "valset": {
+      "structures": 9395657,
+      "natoms_shape": "{9395657}",
+      "atomic_numbers_shape": "{178575896, 1}"
+    },
+    "testset": {
+      "structures": 1077382,
+      "natoms_shape": "{1077382}",
+      "atomic_numbers_shape": "{20204211, 1}"
+    }
+  },
+  "sampler": {
+    "type": "torch.utils.data.distributed.DistributedSampler",
+    "shuffle": true,
+    "seed_default": 0,
+    "epoch": 0,
+    "reproducibility": "All ranks receive the same seed/epoch; the union of rank-local batches is the global fixed workload for S2."
+  },
+  "checkpoint": {
+    "path": "/lus/flare/projects/HydraGNN/mlupopa/mattergen/experiments/E1_chemical_fidelity/checkpoints/chemforcegen_corrected_v1/checkpoints/last.ckpt",
+    "bytes": 468264560,
+    "sha256": "a27572ea950d32a854743bf1261ca2bd29fe333aec8b3647235161f9866068e2"
+  }
+}

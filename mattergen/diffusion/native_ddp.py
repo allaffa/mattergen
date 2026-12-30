@@ -17,6 +17,8 @@ import yaml
 from mattergen.common.data.dataloader import build_split_dataloader
 from mattergen.common.data.property_scalers import compute_property_scalers
 from mattergen.common.utils import distributed as ddp_utils
+from mattergen.common.utils.benchmark_telemetry import RankTelemetry
+from mattergen.common.utils.fault_injection import FaultInjector
 from mattergen.common.utils.rank_debug import trace_rank
 from mattergen.diffusion.data.batched_data import BatchedData
 from mattergen.diffusion.diffusion_module import DiffusionModule
@@ -29,6 +31,11 @@ from mattergen.diffusion.training_components import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _training_limit_reached(global_step: int, max_train_steps: int) -> bool:
+    return max_train_steps > 0 and global_step >= max_train_steps
+
 
 def _rank_prefix(rank: int) -> str:
     return f"[rank={rank} host={os.uname().nodename}]"
@@ -538,6 +545,11 @@ def _format_checkpoint_name(pattern: str, epoch: int, metric_name: str, metric_v
     return regex.sub(repl, out)
 
 
+def _load_model_weights(ckpt_path: str, model_module: DiffusionModelModule[BatchedData]) -> None:
+    checkpoint = torch.load(ckpt_path, map_location="cpu")
+    model_module.load_state_dict(checkpoint["state_dict"], strict=True)
+
+
 def _load_checkpoint(
     ckpt_path: str,
     model_module: DiffusionModelModule[BatchedData],
@@ -651,6 +663,8 @@ def fit(
     trace_rank("after_ddp_setup", rank=rank, world_size=world_size)
     distributed = world_size > 1
     local_rank = ddp_utils.get_local_rank() if distributed else None
+    telemetry = RankTelemetry()
+    faults = FaultInjector(rank)
     debug_ddp = bool(native_cfg.get("debug_ddp", False))
 
     if distributed:
@@ -661,6 +675,13 @@ def fit(
 
     trace_rank("before_device_binding", local_rank=local_rank)
     device = ddp_utils.resolve_device(local_rank)
+    telemetry.initialize(
+        rank=rank,
+        world_size=world_size,
+        local_rank=int(local_rank or 0),
+        backend=dist.get_backend() if distributed else "single",
+        device=device,
+    )
     trace_rank(
         "after_device_binding",
         device=str(device),
@@ -710,6 +731,7 @@ def fit(
         static_graph=bool(native_cfg.get("static_graph", False)),
         gradient_as_bucket_view=bool(native_cfg.get("gradient_as_bucket_view", True)),
     )
+    faults.install_gradient_hook(model.module if distributed else model)
     trace_rank("after_ddp_wrap")
 
     nonfinite_hook_state = None
@@ -796,26 +818,44 @@ def fit(
     global_step = 0
     restore_scheduler_states = bool(native_cfg.get("restore_scheduler_states", True))
     if ckpt_path is not None:
-        start_epoch, resume_batch_idx, global_step, loaded_best = _load_checkpoint(
-            ckpt_path,
-            model_module=model_module,
-            optimizer=optimizer,
-            scheduler_cfgs=scheduler_cfgs,
-            restore_scheduler_states=restore_scheduler_states,
-        )
-        if loaded_best is not None:
-            best_val = float(loaded_best)
-        if _is_rank_zero(rank):
-            logger.info("Resumed native training from %s at epoch=%s batch=%s global_step=%s "
-                        "lr=%s restore_scheduler_states=%s",
-                        ckpt_path, start_epoch, resume_batch_idx, global_step,
-                        optimizer.param_groups[0]["lr"], restore_scheduler_states)
+        checkpoint_load_mode = str(native_cfg.get("checkpoint_load_mode", "resume"))
+        if checkpoint_load_mode == "weights_only":
+            _load_model_weights(ckpt_path, model_module)
+            if _is_rank_zero(rank):
+                logger.info("Initialized native training weights from %s; optimizer and step state reset", ckpt_path)
+        elif checkpoint_load_mode == "resume":
+            start_epoch, resume_batch_idx, global_step, loaded_best = _load_checkpoint(
+                ckpt_path,
+                model_module=model_module,
+                optimizer=optimizer,
+                scheduler_cfgs=scheduler_cfgs,
+                restore_scheduler_states=restore_scheduler_states,
+            )
+            if loaded_best is not None:
+                best_val = float(loaded_best)
+            if _is_rank_zero(rank):
+                logger.info("Resumed native training from %s at epoch=%s batch=%s global_step=%s "
+                            "lr=%s restore_scheduler_states=%s",
+                            ckpt_path, start_epoch, resume_batch_idx, global_step,
+                            optimizer.param_groups[0]["lr"], restore_scheduler_states)
+        else:
+            raise ValueError(
+                "native_trainer.checkpoint_load_mode must be 'resume' or 'weights_only'; "
+                f"got {checkpoint_load_mode!r}"
+            )
 
     best_k: list[tuple[float, Path]] = []
     step_timing_every = int(native_cfg.get("step_timing_every_n_steps", 0))
     empty_cache_every = int(native_cfg.get("empty_cache_every_n_steps", 0))
+    max_train_steps = int(native_cfg.get("max_train_steps", 0))
+    stop_training = False
+    numerical_diagnostics = os.environ.get("MATTERGEN_NUMERICAL_DIAGNOSTICS", "0") == "1"
+    faults.set_step(global_step)
+    stop_training = _training_limit_reached(global_step, max_train_steps)
 
     for epoch in range(start_epoch, max_epochs):
+        if stop_training:
+            break
         if epoch == start_epoch:
             trace_rank("first_epoch_entered", epoch=epoch)
         if train_sampler is not None:
@@ -826,6 +866,15 @@ def fit(
         train_steps = 0
         step_end = time.perf_counter()
         for step_idx, batch in enumerate(train_loader):
+            faults.set_step(global_step)
+            faults.maybe_perturb_model(model.module if distributed else model)
+            faults.maybe_delay("batch_prepare")
+            parameter_before = None
+            if numerical_diagnostics:
+                parameter_before = [
+                    p.detach().clone()
+                    for p in (model.module if distributed else model).parameters()
+                ]
             # Makes sure we skip to right batch when starting from checkpoint
             if epoch == start_epoch and step_idx < resume_batch_idx:
                 continue
@@ -909,6 +958,10 @@ def fit(
                     nonfinite_hook_state.flush()
                 if step_idx == 0:
                     trace_rank("after_first_backward")
+                if faults.scenario == "gradient_nan" and faults.detect_nonfinite_gradients(
+                    model.module if distributed else model
+                ):
+                    raise RuntimeError("coordinated termination: non-finite distributed gradient")
 
                 if debug_ddp and step_idx < debug_steps:
                     grad_norm = _grad_l2_norm(model.module if distributed else model)
@@ -928,9 +981,10 @@ def fit(
                 optimizer.step()
             if step_idx == 0:
                 trace_rank("after_first_optimizer_step")
-            if timed:
+            if timed or telemetry.enabled:
                 _device_synchronize(device)
                 t_opt = time.perf_counter()
+            if timed:
                 _log_step_timing(
                     [
                         t_data - step_end,
@@ -958,6 +1012,41 @@ def fit(
 
             reduced_loss, reduced_metrics = _mean_reduce_loss_and_metrics(loss, _metrics, distributed)
             reduced_loss_value = float(reduced_loss.item())
+            if telemetry.enabled:
+                gradient_norm = (
+                    _grad_l2_norm(model.module if distributed else model)
+                    if numerical_diagnostics else None
+                )
+                parameter_update_norm = None
+                if parameter_before is not None:
+                    parameter_update_norm = sum(
+                        float(((parameter - previous) ** 2).float().sum().item())
+                        for parameter, previous in zip(
+                            (model.module if distributed else model).parameters(), parameter_before
+                        )
+                    ) ** 0.5
+                parameter_checksum = float(
+                    _model_checksum(model.module if distributed else model).item()
+                ) if numerical_diagnostics or faults.scenario == "model_inconsistency" else None
+                telemetry.step(
+                    epoch=epoch,
+                    step=step_idx,
+                    global_step=global_step + 1,
+                    elapsed_seconds=t_opt - step_end,
+                    batch=batch,
+                    module=model_module,
+                    device=device,
+                    loss=reduced_loss_value,
+                    gradient_norm=gradient_norm,
+                    parameter_update_norm=parameter_update_norm,
+                    parameter_checksum=parameter_checksum,
+                    loss_metrics={
+                        key: float(value.item()) for key, value in reduced_metrics.items()
+                    },
+                    data_seconds=(t_data - step_end) if timed else None,
+                    forward_seconds=(t_fwd - t_data) if timed else None,
+                    backward_opt_seconds=(t_opt - t_fwd) if timed else None,
+                )
             _step_schedulers(
                 scheduler_cfgs,
                 when="step",
@@ -982,9 +1071,11 @@ def fit(
 
             # Increment global step and save if required
             global_step += 1
+            faults.set_step(global_step)
             every_n_train_steps = int(ckpt_cfg.get("every_n_train_steps", 0))
             should_save_step = ((every_n_train_steps > 0) and (global_step % every_n_train_steps == 0))
             if should_save_step:
+                checkpoint_started = time.perf_counter() if _is_rank_zero(rank) else None
                 if _is_rank_zero(rank):
                     logger.info(
                         "Saving step checkpoint at epoch=%s batch=%s global_step=%s",
@@ -1006,6 +1097,14 @@ def fit(
                         best_k=best_k,
                         best_metric=best_val,
                     )
+                    if telemetry.enabled and checkpoint_started is not None:
+                        checkpoint_path = output_dir / "checkpoints" / "last.ckpt"
+                        telemetry.write({
+                            "event": "checkpoint_saved",
+                            "global_step": global_step,
+                            "elapsed_seconds": time.perf_counter() - checkpoint_started,
+                            "bytes": checkpoint_path.stat().st_size if checkpoint_path.exists() else 0,
+                        })
 
                 if distributed:
                     dist.barrier()
@@ -1036,7 +1135,14 @@ def fit(
                         wandb_run.log(
                             {"loss_train_step": reduced_loss_value, "epoch": epoch}
                         )
+            faults.maybe_interrupt_training()
             step_end = time.perf_counter()
+            if _training_limit_reached(global_step, max_train_steps):
+                stop_training = True
+                break
+
+        if stop_training:
+            break
 
         avg_train = train_loss_sum / max(train_steps, 1)
         _log_streaming_statistics(
@@ -1121,7 +1227,7 @@ def fit(
                     best_metric=best_val,
                 )
 
-        if distributed:
+        if distributed and str(dist.get_backend()).lower() != "xccl":
             dist.barrier()
 
     close_sampler = getattr(train_sampler, "close", None)
@@ -1129,6 +1235,7 @@ def fit(
         close_sampler()
 
     ddp_utils.cleanup()
+    telemetry.close()
 
     if wandb_run is not None:
         wandb_run.finish()

@@ -1,0 +1,114 @@
+#!/bin/bash
+#PBS -A HydraGNN
+#PBS -l place=scatter
+#PBS -l filesystems=flare:home
+#PBS -j oe
+#PBS -l select=1
+#PBS -l walltime=01:00:00
+
+set -euo pipefail
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+VENV="${MATTERGEN_VENV:-/lus/flare/projects/HydraGNN/mlupopa/MatterGen-Installation-Aurora/mattergen_venv}"
+EXPERIMENT="${EXPERIMENT:?set EXPERIMENT to S1 or S2}"
+TRIAL="${TRIAL:-1}"
+LOCAL_BATCH="${LOCAL_BATCH:?set LOCAL_BATCH}"
+WARMUP_STEPS="${WARMUP_STEPS:-20}"
+MEASURED_STEPS="${MEASURED_STEPS:-100}"
+SEED="${SEED:-20261229}"
+LOSS_REDUCE="${LOSS_REDUCE:-sum}"
+TIMING_EVERY="${TIMING_EVERY:-0}"
+NUM_WORKERS="${NUM_WORKERS:-8}"
+CHECKPOINT_EVERY="${CHECKPOINT_EVERY:-0}"
+CHECKPOINT_PATH="${CHECKPOINT_PATH:-${REPO_ROOT}/experiments/E1_chemical_fidelity/checkpoints/chemforcegen_corrected_v1/checkpoints/last.ckpt}"
+CHECKPOINT_LOAD_MODE="${CHECKPOINT_LOAD_MODE:-weights_only}"
+JOB_ID="${PBS_JOBID%%.*}"
+NNODES=$(wc -l < "${PBS_NODEFILE}")
+OUT="${OUT:-${REPO_ROOT}/numerical_results/${EXPERIMENT}/aurora/nodes-${NNODES}/trial-${TRIAL}/job-${JOB_ID}}"
+MAX_STEPS=$((WARMUP_STEPS + MEASURED_STEPS))
+RUN_STARTED_NS=$(date +%s%N)
+trap 'status=$?; now=$(date +%s%N); cat > "${OUT}/execution_result.json" <<RESULT
+{"pbs_exit_status": ${status}, "launcher_elapsed_seconds": $(( (now - RUN_STARTED_NS) / 1000000000 ))}
+RESULT
+' EXIT
+
+cd "${REPO_ROOT}"
+mkdir -p "${OUT}/telemetry" "${OUT}/raw"
+export OUTPUT_DIR="${OUT}/raw"
+export MATTERGEN_BENCHMARK_DIR="${OUT}/telemetry"
+export MATTERGEN_BENCHMARK_WARMUP_STEPS="${WARMUP_STEPS}"
+export PYTHONPATH="${REPO_ROOT}"
+export PYTHONNOUSERSITE=1
+export PYTHONUNBUFFERED=1
+export PYTHONFAULTHANDLER=1
+export TMPDIR=/tmp
+set +u
+source "${REPO_ROOT}/installation_scripts/module-to-load-aurora.sh"
+source "${VENV}/bin/activate"
+set -u
+export MATTERGEN_BACKEND=xccl
+SOURCE_FINGERPRINT_OUT="${OUT}/source_fingerprint.json" \
+  python "${REPO_ROOT}/numerical_results/shared/scripts/source_fingerprint.py"
+export CCL_KVS_MODE=mpi
+export CCL_KVS_CONNECTION_TIMEOUT=600
+export FI_MR_CACHE_MONITOR=userfaultfd
+export FI_CXI_RX_MATCH_MODE=hybrid
+export OMP_NUM_THREADS=4
+export MASTER_ADDR="$(head -n 1 "${PBS_NODEFILE}")"
+export MASTER_PORT="${MASTER_PORT:-$((20000 + JOB_ID % 30000))}"
+
+cat > "${OUT}/job_manifest.json" <<EOF
+{
+  "experiment": "${EXPERIMENT}",
+  "platform": "aurora",
+  "job_id": "${PBS_JOBID}",
+  "git_commit": "$(git rev-parse HEAD)",
+  "git_branch": "$(git rev-parse --abbrev-ref HEAD)",
+  "nodes": ${NNODES},
+  "ranks_per_node": 12,
+  "ranks": $((NNODES * 12)),
+  "physical_accelerator_packages": $((NNODES * 6)),
+  "logical_accelerator_devices": $((NNODES * 12)),
+  "local_batch_size": ${LOCAL_BATCH},
+  "global_batch_size": $((NNODES * 12 * LOCAL_BATCH)),
+  "warmup_steps": ${WARMUP_STEPS},
+  "measured_steps": ${MEASURED_STEPS},
+  "seed": ${SEED},
+  "trial": ${TRIAL},
+  "loss_reduce": "${LOSS_REDUCE}",
+  "checkpoint": "${CHECKPOINT_PATH}",
+  "checkpoint_load_mode": "${CHECKPOINT_LOAD_MODE}",
+  "dataset": "${REPO_ROOT}/datasets/OMat24-v2.bp",
+  "data_cache_condition": "not forced; shared-filesystem cold/warm state not controlled",
+  "num_workers": ${NUM_WORKERS},
+  "checkpoint_every_n_train_steps": ${CHECKPOINT_EVERY},
+  "profile_data": "${MATTERGEN_PROFILE_DATA:-0}",
+  "deterministic_corruption": "${MATTERGEN_DETERMINISTIC_CORRUPTION:-0}",
+  "corruption_seed": "${MATTERGEN_CORRUPTION_SEED:-}",
+  "fault_scenario": "${MATTERGEN_FAULT_SCENARIO:-}",
+  "fault_rank": "${MATTERGEN_FAULT_RANK:-}",
+  "fault_step": "${MATTERGEN_FAULT_STEP:-}",
+  "fault_failures": "${MATTERGEN_FAULT_FAILURES:-}",
+  "fault_delay_seconds": "${MATTERGEN_FAULT_DELAY_SECONDS:-}",
+  "queue": "${PBS_QUEUE:-unknown}"
+}
+EOF
+
+CPU_BIND="list:1-8:9-16:17-24:25-32:33-40:41-48:53-60:61-68:69-76:77-84:85-92:93-100"
+GPU_BIND="list:0:1:2:3:4:5:6:7:8:9:10:11"
+mpiexec -n $((NNODES * 12)) --ppn 12 --cpu-bind="${CPU_BIND}" --gpu-bind="${GPU_BIND}" \
+  mattergen-train \
+    data_module=OMat24-v2 \
+    ++checkpoint_path="${CHECKPOINT_PATH}" \
+    native_trainer.checkpoint_load_mode=${CHECKPOINT_LOAD_MODE} \
+    native_trainer.max_train_steps=${MAX_STEPS} \
+    native_trainer.step_timing_every_n_steps=${TIMING_EVERY} \
+    data_module.batch_size.train=${LOCAL_BATCH} \
+    data_module.batch_size.val=${LOCAL_BATCH} \
+    data_module.num_workers.train=${NUM_WORKERS} \
+    model_module.diffusion_module.loss_fn.reduce="${LOSS_REDUCE}" \
+    trainer.max_epochs=1 \
+    trainer.check_val_every_n_epoch=999 \
+    trainer.checkpoint.every_n_train_steps=${CHECKPOINT_EVERY} \
+    trainer.checkpoint.every_n_epochs=0 \
+    seed=${SEED} \
+    ~trainer.logger ${EXTRA_OVERRIDES:-}

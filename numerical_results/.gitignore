@@ -1,0 +1,15 @@
+__pycache__/
+*/aurora/**/raw/
+*/aurora/**/telemetry/
+*/aurora/**/checkpoints/
+*/aurora/logs/
+*/frontier/**/raw/
+*/frontier/**/telemetry/
+*/frontier/logs/
+*/perlmutter/**/raw/
+*/perlmutter/**/telemetry/
+*/perlmutter/logs/
+shared/hardware_metadata/**/environment-rank-*.json
+shared/hardware_metadata/**/rank-*.jsonl
+shared/numerical_consistency/**/raw/
+shared/numerical_consistency/**/telemetry/

@@ -1,0 +1,4 @@
+platform,verified,accelerator,physical_gpu_packages_per_node,logical_accelerator_devices_per_node,ddp_ranks_per_node,distributed_backend,scheduler,launcher,precision,torch_version,adios2_version,limitation
+aurora,True,Intel Data Center GPU Max 1550,6,12,12,xccl,PBS,mpiexec,float32,2.13.0a0+gitcf30153,2.10.2,
+frontier,False,AMD Instinct MI250X,4,8,8,nccl/RCCL,Slurm,srun,float32,,,No SSH/key access from the Aurora login node; run frontier_validate_environment.sbatch on Frontier.
+perlmutter,False,NVIDIA A100,4,4,4,nccl,Slurm,srun,float32,,,No SSH/key access or NERSC account/module inventory from the Aurora login node; run the Perlmutter installer and environment job there.

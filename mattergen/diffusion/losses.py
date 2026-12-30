@@ -105,9 +105,11 @@ class SummedFieldLoss(Loss[T]):
         if self.reduce == "per_atom_mean":
             loss_device = next(iter(loss_per_sample_per_field.values())).device
             total_atoms = _distributed_sum(
-                torch.tensor(batch["atomic_numbers"].shape[0], device=loss_device)
+                torch.tensor(batch["atomic_numbers"].shape[0], dtype=torch.float32, device=loss_device)
             )
-            batch_size = _distributed_sum(torch.tensor(batch.get_batch_size(), device=loss_device))
+            batch_size = _distributed_sum(
+                torch.tensor(batch.get_batch_size(), dtype=torch.float32, device=loss_device)
+            )
             if total_atoms.item() <= 0:
                 raise ValueError("per_atom_mean requires a batch with at least one atom.")
             world_size = _world_size()

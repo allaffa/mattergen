@@ -241,6 +241,8 @@ module list
 export DATA_MODULE
 export CHECKPOINT_PATH
 export EXTRA_ARGS
+export RUN_ENV_VALIDATION="${RUN_ENV_VALIDATION:-0}"
+export MATTERGEN_HARDWARE_METADATA_DIR="${MATTERGEN_HARDWARE_METADATA_DIR:-}"
 
 srun \
     --ntasks="${SLURM_NTASKS}" \
@@ -266,6 +268,10 @@ print("SRUN DEBUG mattergen.__file__ =", mattergen.__file__)
 print("SRUN DEBUG PROJECT_ROOT       =", os.environ.get("PROJECT_ROOT"))
 print("SRUN DEBUG sys.path[:10]      =", sys.path[:10])
 PY
+
+        if [ "${RUN_ENV_VALIDATION}" = "1" ]; then
+            exec python "${REPO_ROOT}/numerical_results/shared/scripts/validate_environment.py"
+        fi
 
         if [ -n "${CHECKPOINT_PATH}" ]; then
             exec mattergen-train \

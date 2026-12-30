@@ -420,12 +420,15 @@ def wrap_ddp(
 
 def cleanup() -> None:
     """Tear down the process group (safe to call when uninitialised)."""
-    if is_initialized():
-        try:
-            dist.barrier()
-        except Exception:  # noqa: BLE001 - barrier may fail mid-shutdown
-            pass
-        dist.destroy_process_group()
+    if not is_initialized():
+        return
+    if str(dist.get_backend()).lower() == "xccl":
+        return
+    try:
+        dist.barrier()
+    except Exception:  # noqa: BLE001 - barrier may fail mid-shutdown
+        pass
+    dist.destroy_process_group()
 
 
 def hostname_port_summary() -> str:
