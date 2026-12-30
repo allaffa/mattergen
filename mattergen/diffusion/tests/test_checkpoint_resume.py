@@ -2,7 +2,18 @@ from unittest.mock import Mock
 
 import torch
 
-from mattergen.diffusion.native_ddp import _load_checkpoint, _load_model_weights
+from mattergen.diffusion.native_ddp import (
+    _load_checkpoint,
+    _load_model_weights,
+    _training_limit_reached,
+)
+
+
+def test_training_limit_reached_is_checked_before_more_updates():
+    assert not _training_limit_reached(global_step=5, max_train_steps=0)
+    assert not _training_limit_reached(global_step=4, max_train_steps=5)
+    assert _training_limit_reached(global_step=5, max_train_steps=5)
+    assert _training_limit_reached(global_step=6, max_train_steps=5)
 
 
 def test_load_checkpoint_restores_full_resume_state(tmp_path):

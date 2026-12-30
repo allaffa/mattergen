@@ -18,6 +18,7 @@ max_train_steps: 0
 # scheduler, epoch or sampler progress by setting weights_only.
 checkpoint_load_mode: resume
 # Set false when resuming with a changed scheduler config.
+restore_scheduler_states: true
 # Per-rank data/forward/backward timing every N steps (0 = off); adds a device sync and all_gather.
 step_timing_every_n_steps: 0
 # Release cached device memory on all ranks every N steps (0 = off). Batch sizes vary, so the cache keeps growing; on Aurora a

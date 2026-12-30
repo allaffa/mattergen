@@ -32,6 +32,11 @@ from mattergen.diffusion.training_components import (
 
 logger = logging.getLogger(__name__)
 
+
+def _training_limit_reached(global_step: int, max_train_steps: int) -> bool:
+    return max_train_steps > 0 and global_step >= max_train_steps
+
+
 def _rank_prefix(rank: int) -> str:
     return f"[rank={rank} host={os.uname().nodename}]"
 
@@ -846,8 +851,11 @@ def fit(
     stop_training = False
     numerical_diagnostics = os.environ.get("MATTERGEN_NUMERICAL_DIAGNOSTICS", "0") == "1"
     faults.set_step(global_step)
+    stop_training = _training_limit_reached(global_step, max_train_steps)
 
     for epoch in range(start_epoch, max_epochs):
+        if stop_training:
+            break
         if epoch == start_epoch:
             trace_rank("first_epoch_entered", epoch=epoch)
         if train_sampler is not None:
@@ -1129,7 +1137,7 @@ def fit(
                         )
             faults.maybe_interrupt_training()
             step_end = time.perf_counter()
-            if max_train_steps > 0 and global_step >= max_train_steps:
+            if _training_limit_reached(global_step, max_train_steps):
                 stop_training = True
                 break
 
