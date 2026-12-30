@@ -2,13 +2,14 @@
 # backend for the current host (NCCL on CUDA, XCCL on Intel XPU, Gloo on CPU).
 # Override with `distributed_backend=nccl|gloo|xccl|mpi` to pin a choice.
 distributed_backend: auto
-# ChemForceGen uses the same parameter graph on every forward/backward pass.
-# Avoid per-iteration unused-parameter synchronization at Aurora scale.
-find_unused_parameters: false
+# static_graph=true stalls after the first step even on one Aurora node (job 9290820).
+find_unused_parameters: true
 set_property_scalers: true
 sync_batch_norm: false
-static_graph: true
+static_graph: false
 gradient_as_bucket_view: true
+# ddp uses overlapped bucket all-reduce; post_backward uses one flattened all-reduce after backward.
+gradient_sync: ddp
 use_amp: false
 amp_dtype: float16
 log_every_n_steps: 10

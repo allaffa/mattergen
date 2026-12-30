@@ -73,6 +73,7 @@ def command(row: dict) -> list[str]:
             f"WARMUP_STEPS={row['warmup_steps']}",
             f"MEASURED_STEPS={row['measured_steps']}",
             f"SEED={row['seed']}",
+            f"GRADIENT_SYNC={row.get('gradient_sync', 'ddp')}",
         ]
     )
     if row["experiment"] == "S2":
@@ -100,9 +101,12 @@ def main() -> None:
     parser.add_argument("--max-submit", type=int, default=5)
     parser.add_argument("--queue", default="")
     parser.add_argument("--force-resubmit", action="store_true")
+    parser.add_argument("--gradient-sync", choices=("ddp", "post_backward"), default="ddp")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     rows = plan(args.experiment, args.max_nodes, args.repetitions, args.smoke)
+    for row in rows:
+        row["gradient_sync"] = args.gradient_sync
     if args.nodes:
         selected_nodes = {int(value) for value in args.nodes.split(",")}
         rows = [row for row in rows if row["nodes"] in selected_nodes]
@@ -114,12 +118,13 @@ def main() -> None:
             row["queue"] = args.queue
     manifest_dir = REPO / f"numerical_results/{args.experiment}/manifests"
     manifest_dir.mkdir(parents=True, exist_ok=True)
-    manifest = manifest_dir / ("aurora_smoke_plan.json" if args.smoke else "aurora_campaign_plan.json")
+    campaign = "campaign" if args.gradient_sync == "ddp" else f"campaign_{args.gradient_sync}"
+    manifest = manifest_dir / ("aurora_smoke_plan.json" if args.smoke else f"aurora_{campaign}_plan.json")
     manifest.write_text(json.dumps(rows, indent=2) + "\n")
     if args.dry_run:
         print(json.dumps(rows, indent=2))
         return
-    submitted_path = manifest_dir / ("aurora_smoke_submitted.json" if args.smoke else "aurora_campaign_submitted.json")
+    submitted_path = manifest_dir / ("aurora_smoke_submitted.json" if args.smoke else f"aurora_{campaign}_submitted.json")
     submitted = json.loads(submitted_path.read_text()) if submitted_path.exists() else []
     already = set() if args.force_resubmit else {
         (int(row["nodes"]), int(row["trial"])) for row in submitted
