@@ -1,0 +1,42 @@
+{
+  "aurora": {
+    "verified": true,
+    "verification_job": "9283647",
+    "scheduler": "PBS",
+    "launcher": "mpiexec",
+    "accelerator": "Intel Data Center GPU Max 1550",
+    "physical_gpu_packages_per_node_expected": 6,
+    "logical_accelerator_devices_per_node_expected": 12,
+    "ranks_per_node": 12,
+    "torch_backend": "xccl",
+    "precision": "float32",
+    "verified_visible_logical_devices": 12,
+    "verified_distinct_rank_affinity_masks": 12,
+    "verified_adios2_version": "2.10.2",
+    "verified_torch_version": "2.13.0a0+gitcf30153"
+  },
+  "frontier": {
+    "verified": false,
+    "scheduler": "Slurm",
+    "launcher": "srun",
+    "accelerator": "AMD Instinct MI250X",
+    "physical_gpu_packages_per_node_expected": 4,
+    "logical_accelerator_devices_per_node_expected": 8,
+    "ranks_per_node": 8,
+    "torch_backend": "nccl/RCCL",
+    "precision": "float32",
+    "limitation": "No SSH/key access from the Aurora login node; run frontier_validate_environment.sbatch on Frontier."
+  },
+  "perlmutter": {
+    "verified": false,
+    "scheduler": "Slurm",
+    "launcher": "srun",
+    "accelerator": "NVIDIA A100",
+    "physical_gpu_packages_per_node_expected": 4,
+    "logical_accelerator_devices_per_node_expected": 4,
+    "ranks_per_node": 4,
+    "torch_backend": "nccl",
+    "precision": "float32",
+    "limitation": "No SSH/key access or NERSC account/module inventory from the Aurora login node; run the Perlmutter installer and environment job there."
+  }
+}

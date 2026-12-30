@@ -2,20 +2,29 @@
 # backend for the current host (NCCL on CUDA, XCCL on Intel XPU, Gloo on CPU).
 # Override with `distributed_backend=nccl|gloo|xccl|mpi` to pin a choice.
 distributed_backend: auto
-find_unused_parameters: true
+# ChemForceGen uses the same parameter graph on every forward/backward pass.
+# Avoid per-iteration unused-parameter synchronization at Aurora scale.
+find_unused_parameters: false
 set_property_scalers: true
 sync_batch_norm: false
-static_graph: false
+static_graph: true
 gradient_as_bucket_view: true
 use_amp: false
 amp_dtype: float16
 log_every_n_steps: 10
+# Stop after this many optimizer updates (0 = full training).
+max_train_steps: 0
+# Existing checkpoints can initialize benchmark runs without restoring optimizer,
+# scheduler, epoch or sampler progress by setting weights_only.
+checkpoint_load_mode: resume
 # Set false when resuming with a changed scheduler config.
-restore_scheduler_states: true
 # Per-rank data/forward/backward timing every N steps (0 = off); adds a device sync and all_gather.
 step_timing_every_n_steps: 0
 # Release cached device memory on all ranks every N steps (0 = off). Batch sizes vary, so the cache keeps growing; on Aurora a
 # tile that reaches its memory limit takes 10 s per step and stalls every rank.
 empty_cache_every_n_steps: 0
+# Keep PyTorch's native DDP all-reduce hook for production scaling. The diagnostic
+# hook is safe at lower scales but can participate in unstable XCCL backward collectives.
+log_nonfinite_local_gradients: false
 debug_ddp: false
 debug_ddp_steps: 2

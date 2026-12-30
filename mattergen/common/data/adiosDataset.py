@@ -1,6 +1,7 @@
 import torch
 from torch.utils.data import Dataset
 from mattergen.common.data.chemgraph import ChemGraph
+from mattergen.common.utils.fault_injection import FaultInjector
 from mattergen.common.utils.rank_debug import trace_rank
 import adios2
 import logging
@@ -8,6 +9,8 @@ import numpy as np
 import os
 import re
 import time
+import json
+from pathlib import Path
 from threading import Lock
 
 logger = logging.getLogger(__name__)
@@ -54,6 +57,8 @@ class HydraGNNAdiosCrystalDataset(Dataset):
         self.property_names = set(properties or [])
         self.keys = tuple(keys or ("pos", "cell", "atomic_numbers", "forces"))
         self._reader_lock = Lock()
+        self._fault_injector = FaultInjector(rank=0)
+        self._profile_data = os.environ.get("MATTERGEN_PROFILE_DATA", "0") == "1"
         trace_rank("adios_dataset_init_entered", label=self.label)
         trace_rank("before_adios_file_open", label=self.label)
         self.f = adios2.FileReader(self.filename)
@@ -125,7 +130,9 @@ class HydraGNNAdiosCrystalDataset(Dataset):
         selection = list(shape)
         start[0] = offset
         selection[0] = count
-        return np.asarray(self.f.read(variable, start, selection))
+        result = np.asarray(self.f.read(variable, start, selection))
+        self._last_read_bytes = getattr(self, "_last_read_bytes", 0) + result.nbytes + 16
+        return result
 
     def _read_sample(self, idx):
         atomic_numbers = torch.as_tensor(
@@ -146,11 +153,31 @@ class HydraGNNAdiosCrystalDataset(Dataset):
 
     def _read_sample_with_retry(self, idx):
         # Transient Lustre I/O errors surface as RuntimeError from ADIOS2; one bad read must not kill a 4096-rank job.
+        started = time.perf_counter()
+        self._last_read_bytes = 0
         for attempt in range(_READ_RETRIES + 1):
             try:
+                injector = getattr(self, "_fault_injector", None)
+                if injector is None:
+                    injector = self._fault_injector = FaultInjector(rank=0)
+                injector.maybe_adios_read_failure()
                 if attempt > 0:
                     self._reopen()
-                return self._read_sample(idx)
+                sample = self._read_sample(idx)
+                if attempt > 0:
+                    injector.event("adios_read_recovered", retries=attempt, sample_index=int(idx))
+                if getattr(self, "_profile_data", False):
+                    root = Path(os.environ["MATTERGEN_BENCHMARK_DIR"])
+                    import torch.distributed as dist
+                    rank = dist.get_rank() if dist.is_available() and dist.is_initialized() else 0
+                    record = {
+                        "event": "adios_sample_read", "rank": rank, "sample_index": int(idx),
+                        "elapsed_seconds": time.perf_counter() - started, "retries": attempt,
+                        "bytes_read": int(self._last_read_bytes),
+                    }
+                    with (root / f"adios-rank-{rank:06d}.jsonl").open("a") as stream:
+                        stream.write(json.dumps(record, sort_keys=True) + "\n")
+                return sample
             except RuntimeError as exc:
                 if "ADIOS2" not in str(exc) or attempt == _READ_RETRIES:
                     raise

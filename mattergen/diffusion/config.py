@@ -22,6 +22,7 @@ class Config:
     # {trainer.default_root_dir}/checkpoints. Before starting training, we look in this
     # directory for a checkpoint from which to resume training.
     auto_resume: bool = False
+    seed: int | None = None
 
     # Training backend.
     trainer_backend: str = "native_ddp"

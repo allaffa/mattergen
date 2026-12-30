@@ -82,6 +82,9 @@ def main(
         torch.manual_seed(seed)
         torch.cuda.manual_seed(seed)
         torch.cuda.manual_seed_all(seed)
+        if hasattr(torch, "xpu") and torch.xpu.is_available():
+            torch.xpu.manual_seed(seed)
+            torch.xpu.manual_seed_all(seed)
         np.random.seed(seed)
         random.seed(seed)
 

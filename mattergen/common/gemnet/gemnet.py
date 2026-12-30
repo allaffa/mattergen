@@ -666,6 +666,7 @@ class GemNetT(torch.nn.Module):
         ) = self.generate_interaction_graph(
             pos, distorted_lattice, num_atoms, edge_index, to_jimages, num_bonds
         )
+        self.last_num_edges = int(edge_index.shape[1])
         idx_s, idx_t = edge_index
 
         # Calculate triplet angles
