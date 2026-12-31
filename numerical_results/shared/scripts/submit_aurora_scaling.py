@@ -147,7 +147,7 @@ def main() -> None:
         already.add(key)
         count += 1
     submitted_path.write_text(json.dumps(submitted, indent=2) + "\n")
-    errors_path = manifest_dir / ("aurora_smoke_submit_errors.json" if args.smoke else "aurora_campaign_submit_errors.json")
+    errors_path = manifest_dir / ("aurora_smoke_submit_errors.json" if args.smoke else f"aurora_{campaign}_submit_errors.json")
     errors_path.write_text(json.dumps(errors, indent=2) + "\n")
     for row in submitted_now:
         print(row["nodes"], row["trial"], row["job_id"])
