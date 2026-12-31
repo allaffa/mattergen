@@ -2,7 +2,7 @@
 
 ## Status
 
-ChemForceGen native DDP ran through 32 Aurora nodes with the original campaign configuration. At 64 nodes (768 ranks), diagnostics exposed backward collective hangs and an XCCL process-group teardown race. The teardown race is fixed. The static-graph configuration first proposed for the backward hang is **withdrawn**: it completed one optimizer step but stalls before step 2, including on a single node (see Correction). The current candidate is `native_trainer.gradient_sync=post_backward`, which replaces DDP bucket hooks with one flattened gradient all-reduce after backward. No 64-node S1 measurement exists until that candidate completes a 120-step run.
+ChemForceGen native DDP ran through 32 Aurora nodes with the original campaign configuration. At 64 nodes (768 ranks), diagnostics exposed backward collective hangs and an XCCL process-group teardown race. The teardown race is fixed. The static-graph configuration first proposed for the backward hang is **withdrawn**: it completed one optimizer step but stalls before step 2, including on a single node (see Correction). The current candidate is `native_trainer.gradient_sync=post_backward`, which replaces DDP bucket hooks with one flattened gradient all-reduce after backward. Job 9291024 validated it at 64 nodes: 768/768 ranks completed all 120 steps (20 warmup, 100 measured), PBS exit 0, and no oneCCL errors.
 
 ## Symptoms
 
@@ -101,7 +101,8 @@ Unit validation: `test_post_backward_sync_averages_and_handles_unused_parameters
 - Backward completion before the teardown fix: job 9285547, 768/768 optimizer-step telemetry events, exit 143 during XCCL teardown.
 - Clean exit after the teardown fix: job 9287562, PBS exit 0 after 215 seconds, 768/768 optimizer-step events, 768/768 `after_native_fit` traces, and zero `CCL_ERROR`/`comm_impl is null` messages. This was a one-step run and does not validate static graph.
 - Static graph repeated-step failure: jobs 9290587 (64 nodes) and 9290820 (1 node).
-- Post-backward sync: 1-node smoke job 9290844 and 64-node 120-step job 9290840 pending.
+- Post-backward sync, 1 node: job 9290844, 5/5 steps, PBS exit 0.
+- Post-backward sync, 64 nodes: job 9291024, 768/768 ranks completed 120/120 steps, PBS exit 0, no oneCCL errors, median step 1.171 s, 3.95e5 atoms/s. An earlier attempt (job 9290840) failed at rendezvous with `EADDRINUSE` on a job-ID-derived `MASTER_PORT`; the job script now selects a free port on the head node.
 - Publication criterion: a 64-node run must complete the intended warmup and measurement steps with PBS exit 0, 768 optimizer-step traces, and no oneCCL error. One successful optimizer step alone is diagnostic evidence, not a scaling measurement.
 
 ## Reproduction
