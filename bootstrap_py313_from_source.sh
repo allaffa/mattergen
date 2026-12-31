@@ -68,6 +68,10 @@ PYTHON="$VENV_PATH/bin/python"
 PIP="$PYTHON -m pip"
 export BOOTSTRAP_VENV_PATH="$VENV_PATH"
 
+# torch 2.16 removed torch.jit.script, which torch_scatter/torch_sparse/torch_cluster call at import.
+echo "torch<2.16" > "$VENV_PATH/constraints.txt"
+export PIP_CONSTRAINT="$VENV_PATH/constraints.txt"
+
 $PIP install --upgrade pip
 $PIP install "setuptools==80.9.0" wheel cmake ninja flit_core
 

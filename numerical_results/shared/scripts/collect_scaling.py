@@ -53,6 +53,8 @@ def main() -> None:
             summary = trial_summary(telemetry)
         except ValueError:
             continue
+        if int(summary["measured_steps"]) < args.min_measured_steps:
+            continue
         topology = {
             "aurora": (6, 12), "frontier": (4, 8), "perlmutter": (4, 4),
         }[manifest["platform"]]
