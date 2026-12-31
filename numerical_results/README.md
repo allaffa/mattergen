@@ -51,7 +51,7 @@ python numerical_results/shared/scripts/submit_aurora_scaling.py S2 --max-nodes 
 
 Submission is resumable and defaults to five new jobs per invocation. Re-run it as scheduler slots clear. S1 has three repetitions through 128 nodes and one measurement at 256, 512 and 1,024 nodes. The S2 sequence stops at 32 nodes because the fixed 384-structure workload would require empty ranks beyond that point.
 
-For Aurora runs at 64 nodes and above, use the diagnosed static-graph configuration (`find_unused_parameters=false`, `static_graph=true`) with the custom DDP communication hook disabled. See [AURORA_XCCL_64_NODE_DIAGNOSIS.md](AURORA_XCCL_64_NODE_DIAGNOSIS.md) before treating a diagnostic step as a publication measurement.
+Do not use `static_graph=true`; it stalls after the first optimizer step even on one node. Aurora runs at 64 nodes and above are being validated with `native_trainer.gradient_sync=post_backward`. See [AURORA_XCCL_64_NODE_DIAGNOSIS.md](AURORA_XCCL_64_NODE_DIAGNOSIS.md) before treating a diagnostic step as a publication measurement.
 
 ## Aurora S3
 

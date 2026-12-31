@@ -418,6 +418,42 @@ def wrap_ddp(
     return DistributedDataParallel(model, **ddp_kwargs)
 
 
+class PostBackwardGradientSync(torch.nn.Module):
+    """Average gradients with one all-reduce after backward instead of DDP bucket hooks."""
+
+    def __init__(self, module: torch.nn.Module):
+        super().__init__()
+        self.module = module
+        tensors = [p.data for p in module.parameters()] + list(module.buffers())
+        if tensors:
+            flat = torch.cat([t.reshape(-1).float() for t in tensors])
+            dist.broadcast(flat, src=0)
+            offset = 0
+            for tensor in tensors:
+                count = tensor.numel()
+                tensor.copy_(flat[offset:offset + count].view_as(tensor))
+                offset += count
+
+    def forward(self, *args: Any, **kwargs: Any) -> Any:
+        return self.module(*args, **kwargs)
+
+    def synchronize_gradients(self) -> None:
+        params = [p for p in self.module.parameters() if p.requires_grad]
+        if not params:
+            return
+        flat = torch.cat([
+            (p.grad if p.grad is not None else torch.zeros_like(p)).reshape(-1)
+            for p in params
+        ])
+        dist.all_reduce(flat)
+        flat.div_(get_world_size())
+        offset = 0
+        for param in params:
+            count = param.numel()
+            param.grad = flat[offset:offset + count].view_as(param)
+            offset += count
+
+
 def cleanup() -> None:
     """Tear down the process group (safe to call when uninitialised)."""
     if not is_initialized():

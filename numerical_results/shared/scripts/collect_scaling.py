@@ -22,6 +22,8 @@ def walltime_seconds(value: str) -> float:
 def find_trials(root: Path) -> list[tuple[Path, dict]]:
     found = []
     for manifest_path in root.glob("**/job_manifest.json"):
+        if "diagnostics" in manifest_path.parts:
+            continue
         manifest = json.loads(manifest_path.read_text())
         found.append((manifest_path.parent, manifest))
     return sorted(found, key=lambda item: (item[1]["platform"], item[1]["nodes"], item[1]["trial"]))
@@ -33,10 +35,13 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--min-measured-steps", type=int, default=100)
     parser.add_argument("--allow-missing-fingerprint", action="store_true")
+    parser.add_argument("--gradient-sync", choices=("ddp", "post_backward"), default="ddp")
     args = parser.parse_args()
     rows = []
     grouped = defaultdict(list)
     for trial_dir, manifest in find_trials(args.root):
+        if manifest.get("gradient_sync", "ddp") != args.gradient_sync:
+            continue
         if int(manifest.get("measured_steps", 0)) < args.min_measured_steps:
             continue
         if not args.allow_missing_fingerprint and not (trial_dir / "source_fingerprint.json").exists():

@@ -723,19 +723,30 @@ def fit(
         trace_rank("after_property_scalers")
 
     trace_rank("before_ddp_wrap")
-    model = ddp_utils.wrap_ddp(
-        model,
-        device,
-        find_unused_parameters=bool(native_cfg.get("find_unused_parameters", True)),
-        sync_batch_norm=bool(native_cfg.get("sync_batch_norm", False)),
-        static_graph=bool(native_cfg.get("static_graph", False)),
-        gradient_as_bucket_view=bool(native_cfg.get("gradient_as_bucket_view", True)),
-    )
+    gradient_sync = str(native_cfg.get("gradient_sync", "ddp"))
+    if gradient_sync not in {"ddp", "post_backward"}:
+        raise ValueError(f"native_trainer.gradient_sync must be 'ddp' or 'post_backward'; got {gradient_sync!r}")
+    if distributed and gradient_sync == "post_backward":
+        model = ddp_utils.PostBackwardGradientSync(model)
+    else:
+        model = ddp_utils.wrap_ddp(
+            model,
+            device,
+            find_unused_parameters=bool(native_cfg.get("find_unused_parameters", True)),
+            sync_batch_norm=bool(native_cfg.get("sync_batch_norm", False)),
+            static_graph=bool(native_cfg.get("static_graph", False)),
+            gradient_as_bucket_view=bool(native_cfg.get("gradient_as_bucket_view", True)),
+        )
+    manual_gradient_sync = isinstance(model, ddp_utils.PostBackwardGradientSync)
     faults.install_gradient_hook(model.module if distributed else model)
     trace_rank("after_ddp_wrap")
 
     nonfinite_hook_state = None
-    if distributed and bool(native_cfg.get("log_nonfinite_local_gradients", True)):
+    if (
+        distributed
+        and not manual_gradient_sync
+        and bool(native_cfg.get("log_nonfinite_local_gradients", True))
+    ):
         nonfinite_hook_state = _NonFiniteGradientHookState(rank)
         model.register_comm_hook(nonfinite_hook_state, _nonfinite_logging_allreduce_hook)
 
@@ -929,6 +940,8 @@ def fit(
 
             if scaler.is_enabled():
                 scaler.scale(loss).backward()
+                if manual_gradient_sync:
+                    model.synchronize_gradients()
                 if nonfinite_hook_state is not None:
                     nonfinite_hook_state.flush()
                 scaler.unscale_(optimizer)
@@ -954,6 +967,8 @@ def fit(
                 if step_idx == 0:
                     trace_rank("before_first_backward")
                 loss.backward()
+                if manual_gradient_sync:
+                    model.synchronize_gradients()
                 if nonfinite_hook_state is not None:
                     nonfinite_hook_state.flush()
                 if step_idx == 0:

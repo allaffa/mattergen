@@ -91,6 +91,50 @@ def test_ddp_averages_unequal_rank_local_sums(tmp_path):
     )
 
 
+def _post_backward_sync_worker(rank: int, init_file: str) -> None:
+    from mattergen.common.utils.distributed import PostBackwardGradientSync
+
+    os.environ.setdefault("GLOO_SOCKET_IFNAME", "lo")
+    dist.init_process_group(
+        "gloo", init_method=f"file://{init_file}", rank=rank, world_size=2
+    )
+    try:
+        module = torch.nn.Sequential(torch.nn.Linear(1, 1, bias=False), torch.nn.Linear(1, 1))
+        with torch.no_grad():
+            for parameter in module.parameters():
+                parameter.fill_(float(rank + 1))
+        model = PostBackwardGradientSync(module)
+        for parameter in model.parameters():
+            torch.testing.assert_close(parameter, torch.ones_like(parameter))
+
+        values = (
+            torch.tensor([[1.0], [2.0]])
+            if rank == 0
+            else torch.tensor([[3.0], [4.0], [5.0]])
+        )
+        if rank == 0:
+            model.module[0](values).square().sum().backward()
+        else:
+            model(values).square().sum().backward()
+        model.synchronize_gradients()
+
+        # Rank 0 leaves the second layer unused; its zero gradients still enter the average.
+        torch.testing.assert_close(module[0].weight.grad, torch.tensor([[67.0]]))
+        torch.testing.assert_close(module[1].weight.grad, torch.tensor([[62.0]]))
+        torch.testing.assert_close(module[1].bias.grad, torch.tensor([15.0]))
+    finally:
+        dist.destroy_process_group()
+
+
+def test_post_backward_sync_averages_and_handles_unused_parameters(tmp_path):
+    mp.spawn(
+        _post_backward_sync_worker,
+        args=(str(tmp_path / "post-backward-init"),),
+        nprocs=2,
+        join=True,
+    )
+
+
 def _metric_order_worker(rank: int, init_file: str) -> None:
     os.environ.setdefault("GLOO_SOCKET_IFNAME", "lo")
     dist.init_process_group(
