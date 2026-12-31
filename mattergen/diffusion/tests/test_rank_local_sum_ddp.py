@@ -122,6 +122,10 @@ def _post_backward_sync_worker(rank: int, init_file: str) -> None:
         torch.testing.assert_close(module[0].weight.grad, torch.tensor([[67.0]]))
         torch.testing.assert_close(module[1].weight.grad, torch.tensor([[62.0]]))
         torch.testing.assert_close(module[1].bias.grad, torch.tensor([15.0]))
+
+        extra = model.synchronize_gradients(torch.tensor([float(rank), 10.0 * rank]))
+        torch.testing.assert_close(extra, torch.tensor([0.5, 5.0]))
+        torch.testing.assert_close(module[0].weight.grad, torch.tensor([[67.0]]))
     finally:
         dist.destroy_process_group()
 

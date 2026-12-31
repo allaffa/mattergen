@@ -437,14 +437,18 @@ class PostBackwardGradientSync(torch.nn.Module):
     def forward(self, *args: Any, **kwargs: Any) -> Any:
         return self.module(*args, **kwargs)
 
-    def synchronize_gradients(self) -> None:
+    def synchronize_gradients(self, extra: torch.Tensor | None = None) -> torch.Tensor | None:
+        """Average gradients across ranks; also average and return ``extra`` in the same all-reduce."""
         params = [p for p in self.module.parameters() if p.requires_grad]
-        if not params:
-            return
-        flat = torch.cat([
+        pieces = [
             (p.grad if p.grad is not None else torch.zeros_like(p)).reshape(-1)
             for p in params
-        ])
+        ]
+        if extra is not None:
+            pieces.append(extra.detach().float().reshape(-1))
+        if not pieces:
+            return None
+        flat = torch.cat(pieces)
         dist.all_reduce(flat)
         flat.div_(get_world_size())
         offset = 0
@@ -452,6 +456,7 @@ class PostBackwardGradientSync(torch.nn.Module):
             count = param.numel()
             param.grad = flat[offset:offset + count].view_as(param)
             offset += count
+        return flat[offset:].clone() if extra is not None else None
 
 
 def cleanup() -> None:

@@ -223,13 +223,17 @@ def _mean_reduce(value: torch.Tensor, distributed: bool) -> torch.Tensor:
     return value
 
 
+def _pack_loss_and_metrics(loss: torch.Tensor, metrics: dict, keys: tuple) -> torch.Tensor:
+    return torch.stack([loss.detach().float()] + [metrics[k].detach().float() for k in keys])
+
+
 def _mean_reduce_loss_and_metrics(
     loss: torch.Tensor, metrics: dict, distributed: bool
 ) -> tuple[torch.Tensor, dict]:
     # Single-element all-reduces are unreliable on XCCL; reduce loss with the metrics in one tensor.
     # Ranks may build metrics in different orders; the positional all-reduce needs a fixed one.
     keys = tuple(sorted(metrics))
-    packed = torch.stack([loss.detach().float()] + [metrics[k].detach().float() for k in keys])
+    packed = _pack_loss_and_metrics(loss, metrics, keys)
     reduced = _mean_reduce(packed, distributed)
     # Per-element .item() on an XCCL result can abort in urEventWait (jobs 9295557, 9295721, 9295980).
     _device_synchronize(reduced.device)
@@ -944,7 +948,10 @@ def fit(
             if scaler.is_enabled():
                 scaler.scale(loss).backward()
                 if manual_gradient_sync:
-                    model.synchronize_gradients()
+                    metric_keys = tuple(sorted(_metrics))
+                    reduced_packed = model.synchronize_gradients(
+                        _pack_loss_and_metrics(loss, _metrics, metric_keys)
+                    )
                 if nonfinite_hook_state is not None:
                     nonfinite_hook_state.flush()
                 scaler.unscale_(optimizer)
@@ -971,7 +978,10 @@ def fit(
                     trace_rank("before_first_backward")
                 loss.backward()
                 if manual_gradient_sync:
-                    model.synchronize_gradients()
+                    metric_keys = tuple(sorted(_metrics))
+                    reduced_packed = model.synchronize_gradients(
+                        _pack_loss_and_metrics(loss, _metrics, metric_keys)
+                    )
                 if nonfinite_hook_state is not None:
                     nonfinite_hook_state.flush()
                 if step_idx == 0:
@@ -1028,7 +1038,13 @@ def fit(
                     break
 
 
-            reduced_loss, reduced_metrics = _mean_reduce_loss_and_metrics(loss, _metrics, distributed)
+            if manual_gradient_sync:
+                # The separate small metric all-reduce aborted in urEventWait on XCCL (job 9296465).
+                reduced_packed = reduced_packed.cpu()
+                reduced_loss = reduced_packed[0]
+                reduced_metrics = dict(zip(metric_keys, reduced_packed[1:]))
+            else:
+                reduced_loss, reduced_metrics = _mean_reduce_loss_and_metrics(loss, _metrics, distributed)
             reduced_loss_value = float(reduced_loss.item())
             if telemetry.enabled:
                 gradient_norm = (
