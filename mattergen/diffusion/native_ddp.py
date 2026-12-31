@@ -231,6 +231,9 @@ def _mean_reduce_loss_and_metrics(
     keys = tuple(sorted(metrics))
     packed = torch.stack([loss.detach().float()] + [metrics[k].detach().float() for k in keys])
     reduced = _mean_reduce(packed, distributed)
+    # Per-element .item() on an XCCL result can abort in urEventWait (jobs 9295557, 9295721, 9295980).
+    _device_synchronize(reduced.device)
+    reduced = reduced.cpu()
     return reduced[0], dict(zip(keys, reduced[1:]))
 
 
