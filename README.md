@@ -30,11 +30,11 @@ To check the requested force, evaluate the generated geometry **before relaxatio
 Use a fresh checkout. This fork keeps the `mattergen` Python namespace and command names for compatibility. Install from this repository to get the ChemForceGen extensions.
 
 ```bash
-git clone https://github.com/allaffa/mattergen.git
+GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/allaffa/mattergen.git
 cd mattergen
 ./bootstrap_py313_from_source.sh --venv .venv
 source .venv/bin/activate
-python -m pip install adios2
+python -m pip install 'adios2>=2.10'
 ```
 
 The [bootstrap script](bootstrap_py313_from_source.sh) requires Python 3.13 and a C++ build toolchain to compile PyTorch Geometric extensions. Use a new environment path or pass `--keep-existing` to preserve an existing one. On supercomputers, start with the [platform-specific instructions](#distributed-training).
@@ -51,14 +51,18 @@ From the repository root, verify the weights and request four Li–O configurati
 
 ```bash
 model=experiments/E1_chemical_fidelity/checkpoints/chemforcegen_corrected_v1
-sha256sum -c "$model/SHA256SUMS" &&
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum -c "$model/SHA256SUMS"
+else
+  shasum -a 256 -c "$model/SHA256SUMS"
+fi &&
 mattergen-generate results/li-o \
   --model_path="$model" --batch_size=4 --num_batches=1 \
   --properties_to_condition_on="{'chemical_system':'Li-O','force_rms':0.5}" \
   --diffusion_guidance_factor=2.0
 ```
 
-This [CLI example](mattergen/scripts/generate.py) uses an element mask. To measure how well the model learns chemistry without that constraint, use the [E1 unmasked protocol](experiments/E1_chemical_fidelity/README.md). Check the elements and recompute the RMS force with an independent potential or density functional theory before accepting a sample.
+This [CLI example](mattergen/scripts/generate.py) uses an element mask. To measure how well the model learns chemistry without that constraint, use the `C2b_chemforcegen_nomask` campaign in the [corrected-v1 E1 plan](experiments/E1_chemical_fidelity/configs/corrected_v1/plan_config_E1V1.json) with its [sample CSV](experiments/E1_chemical_fidelity/configs/corrected_v1/sample_plan_E1V1.csv). Check the elements and recompute the RMS force with an independent potential or density functional theory before accepting a sample.
 
 ## Training and data
 
@@ -76,7 +80,7 @@ For a reproducible run, save the resolved [Hydra configuration](mattergen/conf/d
 
 | Experiment | Question |
 | --- | --- |
-| [E1 · Chemical fidelity](experiments/E1_chemical_fidelity/README.md) | Does the generated set of elements match the request? |
+| [E1 · Chemical fidelity](experiments/E1_chemical_fidelity/configs/corrected_v1/plan_config_E1V1.json) | Does the generated set of elements match the request? |
 | [E2 · Near equilibrium](experiments/E2_near_equilibrium/reports/E2_report.md) | How small are the forces on the generated structures? |
 | [E3 · Force response](experiments/E3_force_validation/reports/E3_report.md) | How do independently evaluated forces change with the target? |
 | [E4 · Joint conditioning](experiments/E4_joint_physical_conditioning/reports/E4_report.md) | How often does a sample satisfy both conditions? |

@@ -37,7 +37,7 @@ The MatterGen environment can be installed via the following command (assumes yo
 pip install uv
 uv venv .venv --python 3.10
 source .venv/bin/activate
-uv pip install -e .
+uv pip install -e '.[adios]'
 ```
 
 Note that our datasets and model checkpoints are provided inside this repo via [Git Large File Storage (LFS)](https://git-lfs.com/).
@@ -86,10 +86,11 @@ Optional arguments:
 ./bootstrap_py313_from_source.sh --venv .venv-py313 --keep-existing
 ```
 
-To activate the resulting environment:
+Activate the default environment and install the ADIOS2 bindings required during import. Substitute your chosen environment path if you used `--venv`.
 
 ```bash
 source .venv/bin/activate
+python -m pip install 'adios2>=2.10'
 ```
 
 ## Get started with a pre-trained model
@@ -157,7 +158,7 @@ mattergen-generate $RESULTS_PATH --pretrained-name=$MODEL_NAME --batch_size=16 -
 Once you have generated a list of structures contained in `$RESULTS_PATH` (either using MatterGen or another method), you can relax the structures using the default MatterSim machine learning force field (see [repository](https://github.com/microsoft/mattersim)) and compute novelty, uniqueness, stability (using energy estimated by MatterSim), and other metrics via the following command:
 ```bash
 git lfs pull -I data-release/alex-mp/reference_MP2020correction.gz --exclude=""  # first download the reference dataset from Git LFS
-mattergen-evaluate --structures_path=$RESULTS_PATH --relax=True --structure_matcher='disordered' --save_as="$RESULTS_PATH/metrics.json"
+mattergen-evaluate --structures_path="$RESULTS_PATH/generated_crystals.extxyz" --relax=True --structure_matcher='disordered' --save_as="$RESULTS_PATH/metrics.json"
 ```
 This script will write `metrics.json` containing the metric results to `$RESULTS_PATH` and will print it to your console.
 > [!IMPORTANT]
@@ -167,21 +168,21 @@ This script will write `metrics.json` containing the metric results to `$RESULTS
 > By default, this uses `MatterSim-v1-1M`. If you would like to use the larger `MatterSim-v1-5M` model, you can add the `--potential_load_path="MatterSim-v1.0.0-5M.pth"` argument. You may also check the [MatterSim repository](https://github.com/microsoft/mattersim) for the latest version of the model.
 
 
-If, instead, you have relaxed the structures and obtained the relaxed total energies via another mean (e.g., DFT), you can evaluate the metrics via:
+For externally relaxed structures, save one frame per structure in `relaxed_structures.extxyz` and the corresponding total energies in `energies.npy`. Then run
 ```bash
 git lfs pull -I data-release/alex-mp/reference_MP2020correction.gz --exclude=""  # first download the reference dataset from Git LFS
-mattergen-evaluate --structures_path=$RESULTS_PATH --energies_path='energies.npy' --relax=False --structure_matcher='disordered' --save_as='metrics'
+mattergen-evaluate --structures_path="relaxed_structures.extxyz" --energies_path='energies.npy' --relax=False --structure_matcher='disordered' --save_as='metrics'
 ```
-This script will try to read structures from disk in the following precedence order:
-* If `$RESULTS_PATH` points to a `.xyz` or `.extxyz` file, it will read it directly and assume each frame is a different structure.
-* If `$RESULTS_PATH` points to a `.zip` file containing `.cif` files, it will first extract and then read the cif files.
-* If `$RESULTS_PATH` points to a directory, it will read all `.cif`,  `.xyz`, or `.extxyz` files in the order they occur in `os.listdir`.
+Choose the input to `--structures_path` carefully.
+* A single `.xyz` or `.extxyz` file loads **every frame** in file order.
+* A ZIP archive is extracted and processed as a directory.
+* A directory loads individual CIFs and **only the first frame** of each XYZ or EXTXYZ file in `os.listdir` order. Nested archives are skipped. Pass the generated EXTXYZ file directly to evaluate the entire batch.
 
-Here, we expect `energies.npy` to be a numpy array with the entries being `float` energies in the same order as the structures read from `$RESULTS_PATH`.
+The array in `energies.npy` must contain one floating-point total energy per frame in exactly the same order as the relaxed structures.
 
-If you want to save the relaxed structures, toghether with their energies, forces, and stresses, add `--structures_output_path=YOUR_PATH` to the script call, like so:
+To save the structures relaxed by MatterSim together with their energies, forces and stresses, run
 ```bash
-mattergen-evaluate --structures_path=$RESULTS_PATH --relax=True --structure_matcher='disordered' --save_as='metrics' --structures_output_path="relaxed_structures.extxyz"
+mattergen-evaluate --structures_path="$RESULTS_PATH/generated_crystals.extxyz" --relax=True --structure_matcher='disordered' --save_as='metrics' --structures_output_path="relaxed_structures.extxyz"
 ```
 ### Benchmark
 In [`plot_benchmark_results.ipynb`](../benchmark/plot_benchmark_results.ipynb) we provide a Jupyter notebook to generate figures like Figs. 2e and 2f in the paper. We further provide the resulting metrics of analyzing samples generated by several baselines under [`benchmark/metrics`](../benchmark/metrics). You can add your own model's results by copying the metrics JSON file resulting from `mattergen-evaluate` into the same folder. Note, again, that these results were obtained via MatterSim relaxation and energies, so results will differ from those obtained via DFT (e.g., as those in the paper).
@@ -250,7 +251,7 @@ git lfs pull -I data-release/mp-20/ --exclude=""
 unzip data-release/mp-20/mp_20.zip -d datasets
 csv-to-dataset --csv-folder datasets/mp_20/ --dataset-name mp_20 --cache-folder datasets/cache
 ```
-You will get preprocessed data files in `datasets/cache/mp_20`.
+Preprocessing writes `datasets/cache/mp_20`. Pass the absolute cache path with `data_module.root_dir` for training and fine-tuning because this fork’s MP-20 default points outside the checkout.
 
 To preprocess our larger `alex_mp_20` dataset, run:
 ```bash
@@ -262,58 +263,78 @@ csv-to-dataset --csv-folder datasets/alex_mp_20/ --dataset-name alex_mp_20 --cac
 This will take some time (~1h). You will get preprocessed data files in `datasets/cache/alex_mp_20`.
 
 ### Training
-You can train the MatterGen base model on `mp_20` using the following command.
+The fork defaults to OMat24 and two conditioning embeddings. For the unconditional MatterGen examples below, define these Bash arrays once from the repository root and run the examples in the same shell.
 
 ```bash
-mattergen-train data_module=mp_20 ~trainer.logger
+base_model=(
+  '~model_module/diffusion_module/model/property_embeddings@model_module.diffusion_module.model.property_embeddings.chemical_system'
+  '~model_module/diffusion_module/model/property_embeddings@model_module.diffusion_module.model.property_embeddings.force_rms'
+  '~trainer.logger'
+  auto_resume=false
+)
+mp20=(data_module=mp_20 "data_module.root_dir=$PWD/datasets/cache/mp_20")
+```
+
+Train the unconditional MP-20 model with the prepared cache.
+
+```bash
+mattergen-train "${mp20[@]}" "${base_model[@]}"
 ```
 
 ### Training backend: native DDP
 
 MatterGen training supports native PyTorch DDP only (`trainer_backend=native_ddp`).
 
-Single-process CPU/GPU smoke run:
+Single-process training on one GPU (add `trainer.accelerator=cpu` for CPU):
 
 ```bash
-mattergen-train trainer.devices=1 trainer.num_nodes=1 ~trainer.logger
+mattergen-train "${mp20[@]}" "${base_model[@]}" trainer.devices=1 trainer.num_nodes=1
 ```
 
 Multi-GPU single-node run:
 
 ```bash
-torchrun --standalone --nproc_per_node=8 -m mattergen.scripts.run trainer.devices=8 trainer.num_nodes=1 ~trainer.logger
+torchrun --standalone --nproc_per_node=8 -m mattergen.scripts.run "${mp20[@]}" "${base_model[@]}" trainer.devices=8 trainer.num_nodes=1
 ```
 
 Minimal checkpoint smoke test (single process):
 
 ```bash
-PROJECT_ROOT=$PWD OUTPUT_DIR=outputs/smoke_train_mp20 \
+run_dir="$PWD/outputs/smoke_train_mp20"
 mattergen-train \
-  data_module.root_dir=$PWD/datasets/cache/mp_20 \
+  "${mp20[@]}" "${base_model[@]}" \
   trainer.max_epochs=1 \
   trainer.check_val_every_n_epoch=1 \
   trainer.devices=1 trainer.num_nodes=1 \
-  ~trainer.logger \
-  hydra.run.dir=outputs/smoke_train_mp20
+  hydra.job.chdir=true \
+  "hydra.run.dir=$run_dir"
 
-ls outputs/smoke_train_mp20/checkpoints
+ls "$run_dir/checkpoints"
 ```
 
-The native backend supports:
-- checkpoint save/load with `last.ckpt` and top-k policy from `trainer.checkpoint`,
-- `auto_resume=true` by scanning `<run_dir>/checkpoints`,
-- optional W&B logging on rank 0 from `trainer.logger` config (`type: wandb`).
+The native backend saves `last.ckpt` and top-ranked checkpoints according to `trainer.checkpoint`. The optional `trainer.logger` configuration enables W&B on rank zero.
+
+To continue the one-epoch run through epoch two, use an explicit checkpoint. The [automatic search](../mattergen/diffusion/run.py) only recognizes filenames containing `epoch=<number>`. It can miss `last.ckpt` and start a fresh run. The `base_model` array disables automatic resume.
+
+```bash
+ckpt="$run_dir/checkpoints/last.ckpt"
+test -s "$ckpt" &&
+mattergen-train "${mp20[@]}" "${base_model[@]}" \
+  "++checkpoint_path=$ckpt" native_trainer.checkpoint_load_mode=resume \
+  trainer.max_epochs=2 trainer.devices=1 trainer.num_nodes=1 \
+  hydra.job.chdir=true "hydra.run.dir=$run_dir"
+```
 
 Node-budget training is opt-in. It continuously packs a fixed number of
 rank-local batches without constructing a dataset permutation or full batch
 plan:
 
 ```bash
-mattergen-train data_module=mp_20 \
+mattergen-train "${mp20[@]}" "${base_model[@]}" \
   data_module.batching.mode=streaming_node_budget \
   data_module.batching.target_nodes=1400 \
   data_module.batching.max_nodes=1500 \
-  ~trainer.logger
+  trainer.devices=1 trainer.num_nodes=1
 ```
 
 `steps_per_epoch` is derived from resident node-count metadata when available.
@@ -334,7 +355,8 @@ The validation loss (`loss_val`) should reach 0.4 after 360 epochs (about 80k st
 
 To train the MatterGen base model on `alex_mp_20`, use the following command:
 ```bash
-mattergen-train data_module=alex_mp_20 ~trainer.logger trainer.accumulate_grad_batches=4
+mattergen-train data_module=alex_mp_20 "data_module.root_dir=$PWD/datasets/cache/alex_mp_20" \
+  "${base_model[@]}" trainer.accumulate_grad_batches=4
 ```
 > [!NOTE]
 > For Apple Silicon training, set `trainer.accelerator=mps trainer.devices=1`.
@@ -344,7 +366,11 @@ mattergen-train data_module=alex_mp_20 ~trainer.logger trainer.accumulate_grad_b
 
 #### Crystal structure prediction
 Even though not a focus of our paper, you can also train MatterGen in crystal structure prediction (CSP) mode, where it does not denoise the atom types during generation.
-This gives you the ability to condition on a specific chemical formula for generation. You can train MatterGen in this mode by passing `--config-name=csp` to `run.py`.
+Use the MP-20 cache and the same embedding overrides for CSP training.
+
+```bash
+mattergen-train --config-name=csp "${mp20[@]}" "${base_model[@]}" model_module.diffusion_module.model.denoise_atom_types=false
+```
 
 To sample from this model, pass `--target_compositions=['{"<element1>": <number_of_element1_atoms>, "<element2>": <number_of_element2_atoms>, ..., "<elementN>": <number_of_elementN_atoms>}'] --sampling-config-name=csp` to `generate.py`.
 An example composition could be `--target_compositions=['{"Na": 1, "Cl": 1}']`.
@@ -356,7 +382,7 @@ You can fine-tune the MatterGen base model using the following command.
 
 ```bash
 export PROPERTY=dft_mag_density
-mattergen-finetune adapter.pretrained_name=mattergen_base data_module=mp_20 +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY=$PROPERTY ~trainer.logger data_module.properties=["$PROPERTY"]
+mattergen-finetune adapter.pretrained_name=mattergen_base data_module=mp_20 "data_module.root_dir=$PWD/datasets/cache/mp_20" +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY=$PROPERTY ~trainer.logger data_module.properties=["$PROPERTY"]
 ```
 
 For multi-GPU fine-tuning, launch with `torchrun`:
@@ -364,7 +390,7 @@ For multi-GPU fine-tuning, launch with `torchrun`:
 ```bash
 torchrun --standalone --nproc_per_node=8 -m mattergen.scripts.finetune \
   adapter.pretrained_name=mattergen_base \
-  data_module=mp_20 \
+  data_module=mp_20 "data_module.root_dir=$PWD/datasets/cache/mp_20" \
   +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY=$PROPERTY \
   data_module.properties=["$PROPERTY"] \
   trainer.devices=8 trainer.num_nodes=1 \
@@ -385,7 +411,7 @@ You can also fine-tune MatterGen on multiple properties. For instance, to fine-t
 export PROPERTY1=dft_mag_density
 export PROPERTY2=dft_band_gap
 export MODEL_NAME=mattergen_base
-mattergen-finetune adapter.pretrained_name=$MODEL_NAME data_module=mp_20 +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY1=$PROPERTY1 +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY2=$PROPERTY2 ~trainer.logger data_module.properties=["$PROPERTY1","$PROPERTY2"]
+mattergen-finetune adapter.pretrained_name=$MODEL_NAME data_module=mp_20 "data_module.root_dir=$PWD/datasets/cache/mp_20" +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY1=$PROPERTY1 +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY2=$PROPERTY2 ~trainer.logger data_module.properties=["$PROPERTY1","$PROPERTY2"]
 ```
 > [!TIP]
 > Add more properties analogously by adding these overrides:
