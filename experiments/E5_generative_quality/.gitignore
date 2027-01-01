@@ -5,3 +5,5 @@ metrics/novelty_exhaustive.csv
 metrics/uniqueness_exhaustive.csv
 metrics/structural_validity.csv
 metrics/cache_signature.txt
+matching_sensitivity/pilots/
+matching_sensitivity/scale_*/

@@ -1,0 +1,31 @@
+#!/bin/bash
+#PBS -N e5-match-sensitivity
+#PBS -A HydraGNN
+#PBS -q capacity
+#PBS -l select=1
+#PBS -l walltime=12:00:00
+#PBS -l filesystems=flare:home
+#PBS -j oe
+
+set -euo pipefail
+REPO_ROOT="${REPO_ROOT:-${PBS_O_WORKDIR}}"
+SCALE="${SCALE:?set SCALE to true or false}"
+TOLERANCE="${TOLERANCE:?set TOLERANCE to tight, default or loose}"
+WORKERS="${WORKERS:-32}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-${REPO_ROOT}/experiments/E5_generative_quality/matching_sensitivity}"
+PILOT_ARGS=()
+if [[ "${PILOT:-0}" == "1" ]]; then
+  PILOT_ARGS+=(--pilot)
+fi
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+source "${REPO_ROOT}/experiments/E1_chemical_fidelity/scripts/env_aurora.sh"
+cd "${REPO_ROOT}"
+python experiments/E5_generative_quality/scripts/analyze_e5_matching_sensitivity.py \
+  --scale "${SCALE}" \
+  --tolerance "${TOLERANCE}" \
+  --workers "${WORKERS}" \
+  --output-root "${OUTPUT_ROOT}" \
+  --resume ${PILOT_ARGS[@]}
