@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "c6f9c7a72ecc1b156046cd916c59ebf5cc8febf8",
+  "descriptor_manifest": "metrics/structural_descriptors.csv",
+  "manifest_sources": {
+    "C1": "experiments/E1_chemical_fidelity/analysis_corrected_v1/sample_manifest_c1.csv",
+    "C2": "experiments/E1_chemical_fidelity/analysis_corrected_v1/sample_manifest.csv",
+    "C3": "experiments/E3_force_validation/analysis_corrected_v1/sample_manifest.csv",
+    "C4": "experiments/E4_joint_physical_conditioning/configs/sample_plan_E4V1.csv"
+  },
+  "settings": {
+    "tolerances": [
+      {"name": "tight", "ltol": 0.05, "stol": 0.10, "angle_tol": 2.0},
+      {"name": "default", "ltol": 0.10, "stol": 0.20, "angle_tol": 5.0},
+      {"name": "loose", "ltol": 0.20, "stol": 0.30, "angle_tol": 10.0}
+    ],
+    "scale_values": [true, false]
+  },
+  "matcher": {
+    "primitive_cell": true,
+    "attempt_supercell": false,
+    "allow_subset": false,
+    "comparator": "ElementComparator"
+  },
+  "grouping": {
+    "uniqueness": ["campaign", "system_id", "reduced_formula", "num_atoms"],
+    "novelty": ["campaign", "system_id", "force_target", "chem_key", "reduced_formula", "num_atoms"],
+    "reference": "C1b_mattergen_nomask",
+    "order": "preserve manifest/group order"
+  },
+  "expected": {
+    "requested_total": 30500,
+    "valid_total": 30499,
+    "campaign_valid": {
+      "C1b_mattergen_nomask": 4000,
+      "C2b_chemforcegen_nomask": 4000,
+      "C3low_chemforcegen_nomask": 4000,
+      "C3f010_chemforcegen_nomask": 4000,
+      "C3f050_chemforcegen_nomask": 4000,
+      "C3f100_chemforcegen_nomask": 4000,
+      "C3f200_chemforcegen_nomask": 4000,
+      "C4f001_force_only": 500,
+      "C4f010_force_only": 500,
+      "C4f050_force_only": 499,
+      "C4f100_force_only": 500,
+      "C4f200_force_only": 500
+    },
+    "known_invalid": {
+      "C4f050_force_only": ["E4V1-C4f050-M1-00467"]
+    }
+  }
+}
