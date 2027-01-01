@@ -1,449 +1,117 @@
-
-<h1>
 <p align="center">
-    <img src="assets/MatterGenlogo_.png" alt="MatterGen logo" width="600"/>
+  <img src="assets/ChemForceGen-horizontal.png" width="660" alt="ChemForceGen — a force vector emerging from an atom in a crystal lattice">
 </p>
-</h1>
 
-<h4 align="center">
+# ChemForceGen
 
-[![DOI](https://img.shields.io/badge/DOI-10.1038%2Fs41586--025--08628--5-blue)](https://www.nature.com/articles/s41586-025-08628-5)
-[![arXiv](https://img.shields.io/badge/arXiv-2312.03687-blue.svg?logo=arxiv&logoColor=white.svg)](https://arxiv.org/abs/2312.03687)
-[![Requires Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)](https://python.org/downloads)
-</h4>
+ChemForceGen is a diffusion model for generating periodic atomic structures at a requested **chemical system and root-mean-square (RMS) atomic force**. It extends [Microsoft’s MatterGen](https://github.com/microsoft/mattergen) to sample non-equilibrium configurations for interatomic potential training, active learning and exploration of potential energy surfaces.
 
-MatterGen is a generative model for inorganic materials design across the periodic table that can be fine-tuned to steer the generation towards a wide range of property constraints.
+[Installation](#installation) · [Generation](#generating-structures) · [Training](#training-and-data) · [Validation](#scientific-validation) · [Scaling](#distributed-training) · [Citation](#citation)
 
+## What the model controls
 
-## Table of Contents
-- [Installation](#installation)
-- [Python 3.13 source bootstrap](#python-313-source-bootstrap)
-- [Get started with a pre-trained model](#get-started-with-a-pre-trained-model)
-- [Generating materials](#generating-materials)
-- [Evaluation](#evaluation)
-- [Train MatterGen yourself](#train-mattergen-yourself)
-- [Data release](#data-release)
-- [Citation](#citation)
-- [Trademarks](#trademarks)
-- [Responsible AI Transparency Documentation](#responsible-ai-transparency-documentation)
-- [Get in touch](#get-in-touch)
+The [GemNet-T denoiser](mattergen/conf/model_module/diffusion_module/model/mattergen.yaml) uses two property embeddings. You can supply either condition or both together.
+
+| Input | Example | Meaning |
+| --- | --- | --- |
+| `chemical_system` | `Li-O` | Requested elements. The atom counts and stoichiometry can vary. |
+| `force_rms` | `0.5` | One positive scalar in eV/Å for the entire structure. Individual force directions are unconstrained. |
+
+For a structure with $N$ atoms, the [training data loader](mattergen/common/data/adiosDataset.py) computes
+
+$$
+F_{\mathrm{RMS}} = \sqrt{\frac{1}{N}\sum_{i=1}^{N}\lVert\mathbf{F}_i\rVert^2}.
+$$
+
+To check the requested force, evaluate the generated geometry **before relaxation**. Relaxation changes the forces and can erase the non-equilibrium state you requested.
 
 ## Installation
 
+Use a fresh checkout. This fork keeps the `mattergen` Python namespace and command names for compatibility. Install from this repository to get the ChemForceGen extensions.
 
-The easiest way to install prerequisites is via [uv](https://docs.astral.sh/uv/), a fast Python package and project manager.
-
-The MatterGen environment can be installed via the following command (assumes you are running Linux and have a CUDA GPU):
 ```bash
-pip install uv
-uv venv .venv --python 3.10 
+GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/allaffa/mattergen.git
+cd mattergen
+./bootstrap_py313_from_source.sh --venv .venv
 source .venv/bin/activate
-uv pip install -e .
+python -m pip install 'adios2>=2.10'
 ```
 
-Note that our datasets and model checkpoints are provided inside this repo via [Git Large File Storage (LFS)](https://git-lfs.com/).
-To find out whether LFS is installed on your machine, run
-```bash
-git lfs --version
-```
-If this prints some version like `git-lfs/3.0.2 (GitHub; linux amd64; go 1.18.1)`, you can skip the following step.
+The [bootstrap script](bootstrap_py313_from_source.sh) requires Python 3.13 and a C++ build toolchain to compile PyTorch Geometric extensions. Use a new environment path or pass `--keep-existing` to preserve an existing one. On supercomputers, start with the [platform-specific instructions](#distributed-training).
 
-### Install Git LFS
-If Git LFS was not installed before you cloned this repo, you can install it via:
-```bash
-sudo apt install git-lfs
-git lfs install
-```
+## Pretrained checkpoints
 
-### Apple Silicon
-> [!WARNING]
-> Running MatterGen on Apple Silicon is **experimental**. Use at your own risk.  
-> Further, you need to run `export PYTORCH_ENABLE_MPS_FALLBACK=1` before any training or generation run.
+The [corrected-v1 directory](experiments/E1_chemical_fidelity/checkpoints/chemforcegen_corrected_v1/) contains the configuration, training history and checksum. **The ChemForceGen weights are separate.** If you have the matching weights, place them at `checkpoints/last.ckpt` inside that directory. The [upstream checkpoints](checkpoints/) are MatterGen models.
 
-## Python 3.13 source bootstrap
+The [lattice issue](experiments/LATTICE_ISSUE.md) affected the orientation of cell vectors in the original OMat24 loader. [Corrected v1](experiments/E1_chemical_fidelity/checkpoints/chemforcegen_corrected_v1/README.txt) continued training from the earlier checkpoint using the corrected loader. Record the checkpoint version and checksum when comparing results.
 
-For Python 3.13, we provide a repeatable bootstrap script that rebuilds the PyG native extensions (`torch-scatter`, `torch-sparse`, `torch-cluster`) from source:
+## Generating structures
+
+From the repository root, verify the weights and request four Li–O configurations at 0.5 eV/Å.
 
 ```bash
-./bootstrap_py313_from_source.sh
+model=experiments/E1_chemical_fidelity/checkpoints/chemforcegen_corrected_v1
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum -c "$model/SHA256SUMS"
+else
+  shasum -a 256 -c "$model/SHA256SUMS"
+fi &&
+mattergen-generate results/li-o \
+  --model_path="$model" --batch_size=4 --num_batches=1 \
+  --properties_to_condition_on="{'chemical_system':'Li-O','force_rms':0.5}" \
+  --diffusion_guidance_factor=2.0
 ```
 
-The script:
-- creates a Python 3.13 virtual environment,
-- installs build tools,
-- installs dependencies,
-- compiles required extension packages from source,
-- installs MatterGen in editable mode.
+This [CLI example](mattergen/scripts/generate.py) uses an element mask. To measure how well the model learns chemistry without that constraint, use the `C2b_chemforcegen_nomask` campaign in the [corrected-v1 E1 plan](experiments/E1_chemical_fidelity/configs/corrected_v1/plan_config_E1V1.json) with its [sample CSV](experiments/E1_chemical_fidelity/configs/corrected_v1/sample_plan_E1V1.csv). Check the elements and recompute the RMS force with an independent potential or density functional theory before accepting a sample.
 
-Continuous verification is provided by [`.github/workflows/py313_source_bootstrap.yml`](.github/workflows/py313_source_bootstrap.yml), which runs the bootstrap and a native-backend smoke check on macOS with Python 3.13.
+## Training and data
 
-Optional arguments:
+Training uses OMat24 configurations and forces stored in ADIOS2 format. Provision the prepared dataset separately under `datasets/OMat24-v2.bp` and install the ADIOS2 Python bindings appropriate for your environment. The [data configuration](mattergen/conf/data_module/OMat24-v2.yaml) specifies the input path, splits and transformations. The [staging script](installation_scripts/copy_omat24_dataset.sh) assumes access to a site-specific source.
+
+With the data and accelerator environment ready, start training from the repository root.
 
 ```bash
-# custom env path
-./bootstrap_py313_from_source.sh --venv .venv-py313
-
-# keep existing env directory
-./bootstrap_py313_from_source.sh --venv .venv-py313 --keep-existing
+mattergen-train data_module=OMat24-v2 trainer_backend=native_ddp '~trainer.logger'
 ```
 
-To activate the resulting environment:
+For a reproducible run, save the resolved [Hydra configuration](mattergen/conf/default.yaml), dataset version, seed and checkpoint alongside your results.
 
-```bash
-source .venv/bin/activate
-```
+## Scientific validation
 
-## Get started with a pre-trained model
-We provide checkpoints of an unconditional base version of MatterGen as well as fine-tuned models for these properties:
-* `mattergen_base`: unconditional base model trained on Alex-MP-20
-* `mp_20_base`: unconditional base model trained on MP-20
-* `chemical_system`: fine-tuned model conditioned on chemical system
-* `space_group`: fine-tuned model conditioned on space group
-* `dft_mag_density`: fine-tuned model conditioned on magnetic density from DFT
-* `dft_band_gap`: fine-tuned model conditioned on band gap from DFT
-* `ml_bulk_modulus`: fine-tuned model conditioned on bulk modulus from ML predictor
-* `dft_mag_density_hhi_score`: fine-tuned model jointly conditioned on magnetic density from DFT and HHI score
-* `chemical_system_energy_above_hull`: fine-tuned model jointly conditioned on chemical system and energy above hull from DFT
+| Experiment | Question |
+| --- | --- |
+| [E1 · Chemical fidelity](experiments/E1_chemical_fidelity/configs/corrected_v1/plan_config_E1V1.json) | Does the generated set of elements match the request? |
+| [E2 · Near equilibrium](experiments/E2_near_equilibrium/reports/E2_report.md) | How small are the forces on the generated structures? |
+| [E3 · Force response](experiments/E3_force_validation/reports/E3_report.md) | How do independently evaluated forces change with the target? |
+| [E4 · Joint conditioning](experiments/E4_joint_physical_conditioning/reports/E4_report.md) | How often does a sample satisfy both conditions? |
+| [E5 · Diversity](experiments/E5_generative_quality/reports/E5_report.md) | How many valid structures remain distinct at each matching tolerance? |
 
-The checkpoints are located at `checkpoints/<model_name>` and are also available on [Hugging Face](https://huggingface.co/microsoft/mattergen). By default, they are downloaded from Huggingface when requested. You can also manually download them from Git LFS via 
-```bash
-git lfs pull -I checkpoints/<model_name> --exclude="" 
-```
+Read the checkpoint and masking information for each campaign before comparing tables. The 0.01 eV/Å target tests extrapolation beyond the training distribution. In [E4](experiments/E4_joint_physical_conditioning/README.md), force-only generation leaves chemistry unrestricted, so the comparison with joint conditioning also reflects changes in composition.
 
-> [!NOTE]
-> The checkpoints provided were re-trained using this repository, i.e., are not identical to the ones used in the paper. Hence, results may slightly deviate from those in the publication. 
+## Distributed training
 
-## Generating materials
-### Unconditional generation
-To sample from the pre-trained base model, run the following command.
-```bash
-export MODEL_NAME=mattergen_base
-export RESULTS_PATH=results/  # Samples will be written to this directory
+The native PyTorch DistributedDataParallel trainer reads ADIOS2 data. Review allocation, paths, resource counts and restart settings in each job script before submitting.
 
-# generate batch_size * num_batches samples
-mattergen-generate $RESULTS_PATH --pretrained-name=$MODEL_NAME --batch_size=16 --num_batches 1
-```
-This script will write the following files into `$RESULTS_PATH`:
-* `generated_crystals_cif.zip`: a ZIP file containing a single `.cif` file per generated structure.
-* `generated_crystals.extxyz`, a single file containing the individual generated structures as frames.
-* If `--record-trajectories == True` (default): `generated_trajectories.zip`: a ZIP file containing a `.extxyz` file per generated structure, which contains the full denoising trajectory for each individual structure.
-> [!TIP]
-> For best efficiency, increase the batch size to the largest your GPU can sustain without running out of memory.
+| System | Environment | Example job |
+| --- | --- | --- |
+| Aurora | [Intel XPU setup](installation_scripts/setup_mattergen_env_aurora.sh) | [PBS training](job-aurora-mattergen-train.pbs) |
+| Frontier | [ROCm installation guide](Install_Guide.md) | [Slurm training](job-frontier-mattergen-train-rocm711.sh) |
+| Perlmutter | [CUDA setup](installation_scripts/setup_mattergen_env_perlmutter.sh) | [Slurm benchmark](numerical_results/shared/jobs/perlmutter_benchmark.sbatch) |
 
-> [!NOTE]
-> To sample from a model you've trained yourself, replace `--pretrained-name=$MODEL_NAME` with `--model_path=$MODEL_PATH`, filling in your model's location for `$MODEL_PATH`.
-### Property-conditioned generation
-With a fine-tuned model, you can generate materials conditioned on a target property.
-For example, to sample from the model trained on magnetic density, you can run the following command.
-```bash
-export MODEL_NAME=dft_mag_density
-export RESULTS_PATH="results/$MODEL_NAME/"  # Samples will be written to this directory, e.g., `results/dft_mag_density`
-
-# Generate conditional samples with a target magnetic density of 0.15
-mattergen-generate $RESULTS_PATH --pretrained-name=$MODEL_NAME --batch_size=16 --properties_to_condition_on="{'dft_mag_density': 0.15}" --diffusion_guidance_factor=2.0
-```
-> [!TIP]
-> The argument `--diffusion-guidance-factor` corresponds to the $\gamma$ parameter in [classifier-free diffusion guidance](https://sander.ai/2022/05/26/guidance.html). Setting it to zero corresponds to unconditional generation, and increasing it further tends to produce samples which adhere more to the input property values, though at the expense of diversity and realism of samples.
-
-### Multiple property-conditioned generation
-You can also generate materials conditioned on more than one property. For instance, you can use the pre-trained model located at `checkpoints/chemical_system_energy_above_hull` to generate conditioned on chemical system and energy above the hull, or the model at `checkpoints/dft_mag_density_hhi_score` for joint conditioning on [HHI score](https://en.wikipedia.org/wiki/Herfindahl%E2%80%93Hirschman_index) and magnetic density.
-Adapt the following command to your specific needs:
-```bash
-export MODEL_NAME=chemical_system_energy_above_hull
-export RESULTS_PATH="results/$MODEL_NAME/"  # Samples will be written to this directory, e.g., `results/dft_mag_density`
-mattergen-generate $RESULTS_PATH --pretrained-name=$MODEL_NAME --batch_size=16 --properties_to_condition_on="{'energy_above_hull': 0.05, 'chemical_system': 'Li-O'}" --diffusion_guidance_factor=2.0
-```
-## Evaluation
-
-Once you have generated a list of structures contained in `$RESULTS_PATH` (either using MatterGen or another method), you can relax the structures using the default MatterSim machine learning force field (see [repository](https://github.com/microsoft/mattersim)) and compute novelty, uniqueness, stability (using energy estimated by MatterSim), and other metrics via the following command:
-```bash
-git lfs pull -I data-release/alex-mp/reference_MP2020correction.gz --exclude=""  # first download the reference dataset from Git LFS
-mattergen-evaluate --structures_path=$RESULTS_PATH --relax=True --structure_matcher='disordered' --save_as="$RESULTS_PATH/metrics.json"
-```
-This script will write `metrics.json` containing the metric results to `$RESULTS_PATH` and will print it to your console.
-> [!IMPORTANT]
-> The evaluation script in this repository uses [MatterSim](https://github.com/microsoft/mattersim), a machine-learning force field (MLFF) to relax structures and assess their stability via MatterSim's predicted energies. While this is orders of magnitude faster than evaluation via density functional theory (DFT), it doesn't require a license to run the evaluation, and typically has a high accuracy, there are important caveats. (1) In the MatterGen publication we use DFT to evaluate structures generated by all models and baselines; (2) DFT is more accurate and reliable, particularly in less common chemical systems. Thus, evaluation results obtained with this evaluation code may give different results than DFT evaluation; and we recommend to confirm results obtained with MLFFs with DFT before drawing conclusions. 
-
-> [!TIP]
-> By default, this uses `MatterSim-v1-1M`. If you would like to use the larger `MatterSim-v1-5M` model, you can add the `--potential_load_path="MatterSim-v1.0.0-5M.pth"` argument. You may also check the [MatterSim repository](https://github.com/microsoft/mattersim) for the latest version of the model. 
-
-
-If, instead, you have relaxed the structures and obtained the relaxed total energies via another mean (e.g., DFT), you can evaluate the metrics via:
-```bash
-git lfs pull -I data-release/alex-mp/reference_MP2020correction.gz --exclude=""  # first download the reference dataset from Git LFS
-mattergen-evaluate --structures_path=$RESULTS_PATH --energies_path='energies.npy' --relax=False --structure_matcher='disordered' --save_as='metrics'
-```
-This script will try to read structures from disk in the following precedence order:
-* If `$RESULTS_PATH` points to a `.xyz` or `.extxyz` file, it will read it directly and assume each frame is a different structure.
-* If `$RESULTS_PATH` points to a `.zip` file containing `.cif` files, it will first extract and then read the cif files.
-* If `$RESULTS_PATH` points to a directory, it will read all `.cif`,  `.xyz`, or `.extxyz` files in the order they occur in `os.listdir`.
-
-Here, we expect `energies.npy` to be a numpy array with the entries being `float` energies in the same order as the structures read from `$RESULTS_PATH`.
-
-If you want to save the relaxed structures, toghether with their energies, forces, and stresses, add `--structures_output_path=YOUR_PATH` to the script call, like so:
-```bash
-mattergen-evaluate --structures_path=$RESULTS_PATH --relax=True --structure_matcher='disordered' --save_as='metrics' --structures_output_path="relaxed_structures.extxyz"
-```
-### Benchmark
-In [`plot_benchmark_results.ipynb`](benchmark/plot_benchmark_results.ipynb) we provide a Jupyter notebook to generate figures like Figs. 2e and 2f in the paper. We further provide the resulting metrics of analyzing samples generated by several baselines under [`benchmark/metrics`](benchmark/metrics). You can add your own model's results by copying the metrics JSON file resulting from `mattergen-evaluate` into the same folder. Note, again, that these results were obtained via MatterSim relaxation and energies, so results will differ from those obtained via DFT (e.g., as those in the paper).
-<p align="center">
-    <img src="benchmark/figures/metrics_sun.png" alt="S.U.N. plot" width="410"/>
-    <img src="benchmark/figures/metrics_rmsd.png" alt="RMSD plot" width="410"/>
-</p>
-For convenience, here are the **numerical results from Figs. 2e and 2f in the paper** (as well as Table D4 in the supplementary information):
-
-Model | % S.U.N. | RMSD | % Stable | % Unique | % Novel
-------|----------|------|----------|----------|--------|
-MatterGen | 38.57 | 0.021 | 74.41 | 100.0 | 61.96
-MatterGen MP20 | 22.27 | 0.110 | 42.19 | 100.0 | 75.44
-DiffCSP Alex-MP-20 | 33.27 | 0.104 | 63.33 | 99.90 | 66.94
-DiffCSP MP20 | 12.71 | 0.232 | 36.23 | 100.0 | 70.73
-CDVAE | 13.99 | 0.359 | 19.31 | 100.0 | 92.00 
-FTCP | 0.0 | 1.492 | 0.0 | 100.0 | 100.0
-G-SchNet | 0.98 | 1.347 | 1.63 | 100.0 | 98.23
-P-G-SchNet | 1.29 | 1.360 | 3.11 | 100.0 | 88.40
-
-### Evaluate using your own reference dataset
-
-> [!IMPORTANT]
-> If you are planning to use MatterSim to evaluate the stability of the generated structures, then the reference dataset you provide must contain energies
-> that are compatible with MatterSim, meaning they should be either DFT-computed energies calculated according to the Materials Project Compatbility scheme,
-> or energies directly computed with MatterSim.
-
-If you want to use your own custom dataset for evaluation, you first need to serialize and save it by doing so:
-
-``` python
-from mattergen.evaluation.reference.reference_dataset import ReferenceDataset
-from mattergen.evaluation.reference.reference_dataset_serializer import LMDBGZSerializer
-
-
-reference_dataset = ReferenceDataset.from_entries(name="my_reference_dataset", entries=entries)
-LMDBGZSerializer().serialize(reference_dataset, "path_to_file.gz")
-```
-
-where `entries` is a list of `pymatgen.entries.computed_entries.ComputedStructureEntry` objects containing structure-energy pairs for each structure.
-
-By default, we apply the MaterialsProject2020Compatibility energy correction scheme to all input structures during evaluation, and assume that the reference dataset 
-has already been pre-processed using the same compatibility scheme. Therefore, unless you have already done this, you should obtain the `entries` object for
-your custom reference dataset in the following way:
-
-``` python
-from mattergen.evaluation.utils.vasprunlike import VasprunLike
-from pymatgen.entries.compatibility import MaterialsProject2020Compatibility
-
-entries = []
-for structure, energy in zip(structures, energies)
-  vasprun_like = VasprunLike(structure=structure, energy=energy)
-  entries.append(vasprun_like.get_computed_entry(
-      inc_structure=True, energy_correction_scheme=MaterialsProject2020Compatibility()
-  ))
-```
-
-## Train MatterGen yourself
-Before we can train MatterGen from scratch, we have to unpack and preprocess the dataset files.
-
-### Pre-process a dataset for training
-
-You can run the following command for `mp_20`:
-```bash
-# Download file from LFS
-git lfs pull -I data-release/mp-20/ --exclude=""
-unzip data-release/mp-20/mp_20.zip -d datasets
-csv-to-dataset --csv-folder datasets/mp_20/ --dataset-name mp_20 --cache-folder datasets/cache
-```
-You will get preprocessed data files in `datasets/cache/mp_20`.
-
-To preprocess our larger `alex_mp_20` dataset, run:
-```bash
-# Download file from LFS
-git lfs pull -I data-release/alex-mp/alex_mp_20.zip --exclude=""
-unzip data-release/alex-mp/alex_mp_20.zip -d datasets
-csv-to-dataset --csv-folder datasets/alex_mp_20/ --dataset-name alex_mp_20 --cache-folder datasets/cache
-```
-This will take some time (~1h). You will get preprocessed data files in `datasets/cache/alex_mp_20`.
-
-### Training
-You can train the MatterGen base model on `mp_20` using the following command.
-
-```bash
-mattergen-train data_module=mp_20 ~trainer.logger
-```
-
-### Training backend: native DDP
-
-MatterGen training supports native PyTorch DDP only (`trainer_backend=native_ddp`).
-
-Single-process CPU/GPU smoke run:
-
-```bash
-mattergen-train trainer.devices=1 trainer.num_nodes=1 ~trainer.logger
-```
-
-Multi-GPU single-node run:
-
-```bash
-torchrun --standalone --nproc_per_node=8 -m mattergen.scripts.run trainer.devices=8 trainer.num_nodes=1 ~trainer.logger
-```
-
-Minimal checkpoint smoke test (single process):
-
-```bash
-PROJECT_ROOT=$PWD OUTPUT_DIR=outputs/smoke_train_mp20 \
-mattergen-train \
-  data_module.root_dir=$PWD/datasets/cache/mp_20 \
-  trainer.max_epochs=1 \
-  trainer.check_val_every_n_epoch=1 \
-  trainer.devices=1 trainer.num_nodes=1 \
-  ~trainer.logger \
-  hydra.run.dir=outputs/smoke_train_mp20
-
-ls outputs/smoke_train_mp20/checkpoints
-```
-
-The native backend supports:
-- checkpoint save/load with `last.ckpt` and top-k policy from `trainer.checkpoint`,
-- `auto_resume=true` by scanning `<run_dir>/checkpoints`,
-- optional W&B logging on rank 0 from `trainer.logger` config (`type: wandb`).
-
-Node-budget training is opt-in. It continuously packs a fixed number of
-rank-local batches without constructing a dataset permutation or full batch
-plan:
-
-```bash
-mattergen-train data_module=mp_20 \
-  data_module.batching.mode=streaming_node_budget \
-  data_module.batching.target_nodes=1400 \
-  data_module.batching.max_nodes=1500 \
-  ~trainer.logger
-```
-
-`steps_per_epoch` is derived from resident node-count metadata when available.
-Set `data_module.batching.metadata_source=sample` together with an explicit
-`steps_per_epoch` for datasets that require materializing samples to determine
-their sizes. Validation and test loaders retain fixed batching. Streaming
-sampler cursor state is not stored in checkpoints.
-
-> [!NOTE]
-> For Apple Silicon training, set `trainer.accelerator=mps trainer.devices=1`.
-
-The validation loss (`loss_val`) should reach 0.4 after 360 epochs (about 80k steps). Checkpoints are written under `<run_dir>/checkpoints` (default run dir: `outputs/singlerun/${now:%Y-%m-%d}/${now:%H-%M-%S}`). We call the run directory `$MODEL_PATH` for future reference.
-> [!NOTE]
-> We use [`hydra`](https://hydra.cc/docs/intro/) to configure our training and sampling jobs. The hierarchical configuration can be found under [`mattergen/conf`](mattergen/conf). In the following we make use of `hydra`'s config overrides to update these configs via the CLI. See the `hydra` [documentation](https://hydra.cc/docs/advanced/override_grammar/basic/) for an introduction to the config override syntax.
-
-> [!TIP]
-> By default, we disable Weights & Biases (W&B) logging via the `~trainer.logger` config override. You can enable it by removing this override. In [`mattergen/conf/trainer/default.yaml`](mattergen/conf/trainer/default.yaml), you may enter your W&B logging info or specify your own logger.
-
-To train the MatterGen base model on `alex_mp_20`, use the following command:
-```bash
-mattergen-train data_module=alex_mp_20 ~trainer.logger trainer.accumulate_grad_batches=4
-```
-> [!NOTE]
-> For Apple Silicon training, set `trainer.accelerator=mps trainer.devices=1`.
-
-> [!TIP]
-> Note that a single GPU's memory usually is not enough for the batch size of 512, hence we accumulate gradients over 4 batches. If you still run out of memory, increase this further.
-
-#### Crystal structure prediction
-Even though not a focus of our paper, you can also train MatterGen in crystal structure prediction (CSP) mode, where it does not denoise the atom types during generation. 
-This gives you the ability to condition on a specific chemical formula for generation. You can train MatterGen in this mode by passing `--config-name=csp` to `run.py`.
-
-To sample from this model, pass `--target_compositions=['{"<element1>": <number_of_element1_atoms>, "<element2>": <number_of_element2_atoms>, ..., "<elementN>": <number_of_elementN_atoms>}'] --sampling-config-name=csp` to `generate.py`. 
-An example composition could be `--target_compositions=['{"Na": 1, "Cl": 1}']`.
-### Fine-tuning on property data
-
-Fine-tuning also supports native PyTorch DDP only (`trainer_backend=native_ddp`).
-
-You can fine-tune the MatterGen base model using the following command.
-
-```bash
-export PROPERTY=dft_mag_density
-mattergen-finetune adapter.pretrained_name=mattergen_base data_module=mp_20 +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY=$PROPERTY ~trainer.logger data_module.properties=["$PROPERTY"]
-```
-
-For multi-GPU fine-tuning, launch with `torchrun`:
-
-```bash
-torchrun --standalone --nproc_per_node=8 -m mattergen.scripts.finetune \
-  adapter.pretrained_name=mattergen_base \
-  data_module=mp_20 \
-  +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY=$PROPERTY \
-  data_module.properties=["$PROPERTY"] \
-  trainer.devices=8 trainer.num_nodes=1 \
-  ~trainer.logger
-```
-`dft_mag_density` denotes the target property for fine-tuning. You can also fine-tune a model you've trained yourself by **replacing** `adapter.pretrained_name=mattergen_base` with `adapter.model_path=$MODEL_PATH`, filling in your model's location for `$MODEL_PATH`.
-> [!NOTE]
-> For Apple Silicon training, set `trainer.accelerator=mps trainer.devices=1`.
-
-
-> [!TIP]
-> You can select any property that is available in the dataset. See [`mattergen/conf/data_module/mp_20.yaml`](mattergen/conf/data_module/mp_20.yaml) or [`mattergen/conf/data_module/alex_mp_20.yaml`](mattergen/conf/data_module/alex_mp_20.yaml) for the list of supported properties. You can also add your own custom property data. See [below](#fine-tune-on-your-own-property-data) for instructions.
-
-#### Multi-property fine-tuning
-You can also fine-tune MatterGen on multiple properties. For instance, to fine-tune it on `dft_mag_density` and `dft_band_gap`, you can use the following command.
-
-```bash
-export PROPERTY1=dft_mag_density
-export PROPERTY2=dft_band_gap 
-export MODEL_NAME=mattergen_base
-mattergen-finetune adapter.pretrained_name=$MODEL_NAME data_module=mp_20 +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY1=$PROPERTY1 +model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.$PROPERTY2=$PROPERTY2 ~trainer.logger data_module.properties=["$PROPERTY1","$PROPERTY2"]
-```
-> [!TIP]
-> Add more properties analogously by adding these overrides:
-> 1. `+model_module/diffusion_module/model/property_embeddings@adapter.adapter.property_embeddings_adapt.<my_property>=<my_property>`
-> 2. Add `<my_property>` to the `data_module.properties=["$PROPERTY1","$PROPERTY2",...,<my_property>]` override.
-
-> [!NOTE]
-> For Apple Silicon training, set `trainer.accelerator=mps trainer.devices=1`.
-
-#### Fine-tune on your own property data
-You may also fine-tune MatterGen on your own property data. Essentially what you need is a property value (typically `float`) for a subset of the data you want to train on (e.g., `alex_mp_20`). Proceed as follows:
-1. Add the name of your property to the `PROPERTY_SOURCE_IDS` list inside [`mattergen/common/utils/globals.py`](mattergen/common/utils/globals.py).
-2. Add a new column with this name to the dataset(s) you want to train on, e.g., `datasets/alex_mp_20/train.csv` and `datasets/alex_mp_20/val.csv` (requires you to have followed the [pre-processing steps](#pre-process-a-dataset-for-training)).
-3. Re-run the CSV to dataset script `csv-to-dataset --csv-folder datasets/<MY_DATASET>/ --dataset-name <MY_DATASET> --cache-folder datasets/cache`, substituting your dataset name for `MY_DATASET`.
-4. Add a `<your_property>.yaml` config file to [mattergen/conf/model_module/diffusion_module/model/property_embeddings](mattergen/conf/model_module/diffusion_module/model/property_embeddings). If you are adding a float-valued property, you may copy an existing configuration, e.g., [dft_mag_density.yaml](mattergen/conf/model_module/diffusion_module/model/property_embeddings/dft_mag_density.yaml). More complicated properties will require you to create your own custom `PropertyEmbedding` subclass, e.g., see the [space_group](mattergen/conf/model_module/diffusion_module/model/property_embeddings/space_group.yaml) or [chemical_system](mattergen/conf/model_module/diffusion_module/model/property_embeddings/chemical_system.yaml) configs.
-5. Follow the [instructions for fine-tuning](#fine-tuning-on-property-data) and reference your own property in the same way as we used the existing properties like `dft_mag_density`.
-
-## Data release
-We provide datasets to train as well as evaluate MatterGen. For more details and license information see the respective README files under [`data-release`](data-release).
-### Training datasets
-* MP-20 ([Jain et al., 2013](https://pubs.aip.org/aip/apm/article/1/1/011002/119685)): contains 45k general inorganic materials, including most experimentally known materials with no more than 20 atoms in unit cell.
-* Alex-MP-20: Training dataset consisting of around 600k structures from MP-20 and Alexandria ([Schmidt et al. 2022](https://archive.materialscloud.org/record/2022.126)) with at most 20 atoms inside the unit cell and below 0.1 eV/atom of the convex hull. See the venn diagram below and the MatterGen paper for more details.
-
-### Reference dataset
-We further provide the Alex-MP reference dataset which can be used to evaluate novelty and stability of generated samples. 
-The reference set contains 845,997 structures with their DFT energies. See the following Venn diagram for more details about the composition of the training and reference datasets.
-> [!NOTE]
-> For license reasons, we cannot share the 4.4k ordered + 117.7k disordered ICSD structures, so results may differ from those in the paper. 
-
-![Dataset Venn diagram](assets/datasets_venn_diagram.png)
-
-### CIFs and experimental measurements
-The [`data-release`](data-release) directory also contains the CIF files to all structures shown in the paper as well as xps, xrd, and nanoindentation measurements of the TaCr2O6 sample presented in the paper.
+The [scaling and resilience experiments](numerical_results/README.md) document Aurora measurements, weak and strong scaling protocols, and restart tests. The same guide identifies which Frontier and Perlmutter benchmark jobs remain unexecuted.
 
 ## Citation
-If you are using our code, model, data, or evaluation pipeline, please consider citing our work:
-```bibtex
-@article{MatterGen2025,
-  author  = {Zeni, Claudio and Pinsler, Robert and Z{\"u}gner, Daniel and Fowler, Andrew and Horton, Matthew and Fu, Xiang and Wang, Zilong and Shysheya, Aliaksandra and Crabb{\'e}, Jonathan and Ueda, Shoko and Sordillo, Roberto and Sun, Lixin and Smith, Jake and Nguyen, Bichlien and Schulz, Hannes and Lewis, Sarah and Huang, Chin-Wei and Lu, Ziheng and Zhou, Yichi and Yang, Han and Hao, Hongxia and Li, Jielan and Yang, Chunlei and Li, Wenjie and Tomioka, Ryota and Xie, Tian},
-  journal = {Nature},
-  title   = {A generative model for inorganic materials design},
-  year    = {2025},
-  doi     = {10.1038/s41586-025-08628-5},
-}
-```
 
-## Trademarks
+**ChemForceGen.** Cite [ChemForceGen, research software](https://github.com/allaffa/mattergen) with the commit you used (`git rev-parse HEAD`). Include the checkpoint checksum for generation results.
 
-This project may contain trademarks or logos for projects, products, or services.
-Authorized use of Microsoft trademarks or logos is subject to and must follow [Microsoft's Trademark & Brand Guidelines](https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks/usage/general).
-Use of Microsoft trademarks or logos in modified versions of this project must not cause confusion or imply Microsoft sponsorship.
-Any use of third-party trademarks or logos are subject to those third-party's policies.
+**MatterGen.** Please also cite C. Zeni et al., [A generative model for inorganic materials design](https://doi.org/10.1038/s41586-025-08628-5), *Nature* (2025). [BibTeX](docs/upstream_mattergen.md#citation)
 
-## Responsible AI Transparency Documentation
+## Acknowledgments and provenance
 
-The responsible AI transparency documentation can be found [here](MODEL_CARD.md).
+We thank the MatterGen authors for the original diffusion framework and the OMat24 contributors for the training data. The [MatterGen reference guide](docs/upstream_mattergen.md) preserves the earlier documentation, including upstream models, datasets and evaluation tools. The [original model card](MODEL_CARD.md) covers MatterGen.
 
-## Get in touch
-If you have any questions not covered here, please ask a questions in the Q&A section of Discussions.
-If you want to report a bug or propose a feature, create an Issue using the template and / or open a pull request.
+## License and trademarks
+
+The original MatterGen software is copyright Microsoft Corporation and distributed under the [MIT License](LICENSE). Retain the copyright and permission notices when redistributing copies or substantial portions. See [NOTICE](NOTICE) for third-party notices and the [data release](data-release/README.md) for dataset-specific terms.
+
+ChemForceGen is independently developed. Microsoft does not sponsor or endorse it. References to Microsoft and MatterGen identify the source project. See [Microsoft’s trademark guidelines](https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks). Other trademarks belong to their respective owners.
