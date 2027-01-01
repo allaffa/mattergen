@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/ChemForceGen.png" width="440" alt="ChemForceGen — a force vector emerging from an atom in a crystal lattice">
+  <img src="assets/ChemForceGen-horizontal.png" width="660" alt="ChemForceGen — a force vector emerging from an atom in a crystal lattice">
 </p>
 
 # ChemForceGen
