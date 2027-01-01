@@ -15,6 +15,7 @@ from analyze_e5_matching_sensitivity import (  # noqa: E402
     _build_tasks,
     _setting_hash,
     _load_config,
+    _summaries,
     _validate_outputs,
     build_matcher,
 )
@@ -142,3 +143,28 @@ def test_output_reconciliation_catches_missing_rows():
     novelty_samples = pd.DataFrame([{"group_id": "g", "sample_id": "a"}])
     with pytest.raises(RuntimeError, match="one-to-one"):
         _validate_outputs(matching, novelty, samples, novelty_samples)
+
+
+def test_summaries_preserve_novelty_groups_without_matching_rows():
+    matching = pd.DataFrame([{
+        "campaign": "C1b_mattergen_nomask", "system_id": "M1", "force_target": np.nan,
+        "scale": True, "tolerance": "default", "valid": 1, "distinct": 1,
+        "duplicates": 0, "singleton_group": True, "elapsed_seconds": 1.0,
+        "pair_comparisons": 0, "group_id": "u", "reduced_formula": "HHe",
+        "num_atoms": 2,
+    }])
+    novelty = pd.DataFrame([{
+        "campaign": "C4f001_force_only", "system_id": "Ag-Zn", "force_target": 0.01,
+        "scale": True, "tolerance": "default", "queries": 15, "searched": 10,
+        "matched": 0, "unmatched": 10, "unsearchable": 5,
+        "pair_comparisons": 0, "elapsed_seconds": 1.0,
+    }])
+    campaign, system, _, _ = _summaries(matching, novelty)
+    row = campaign[campaign.campaign == "C4f001_force_only"].iloc[0]
+    system_row = system[system.campaign == "C4f001_force_only"].iloc[0]
+    assert system_row.queries == 15
+    assert system_row.searched == 10
+    assert row.queries == 15
+    assert row.searched == 10
+    assert row.unsearchable == 5
+    assert row.coverage == 10 / 15

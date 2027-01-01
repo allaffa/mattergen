@@ -27,8 +27,10 @@ def _completed_runs(input_root: Path) -> list[Path]:
             runs.append(status_path.parent)
     settings = {(json.loads((path / "status.json").read_text())["scale"], json.loads((path / "status.json").read_text())["tolerance"]) for path in runs}
     expected = {(scale, tolerance) for scale in (True, False) for tolerance in ("tight", "default", "loose")}
-    if settings != expected:
-        raise RuntimeError(f"expected six complete settings, found {sorted(settings)}")
+    if settings != expected or len(runs) != len(expected):
+        raise RuntimeError(
+            f"expected exactly six complete runs with distinct settings, found {len(runs)} runs and settings {sorted(settings)}"
+        )
     return runs
 
 
@@ -40,7 +42,7 @@ def _read_runs(runs: list[Path]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFra
         s = pd.read_csv(run / "campaign_summary.csv")
         m = pd.read_csv(run / "matching_groups.csv")
         n = pd.read_csv(run / "novelty_groups.csv")
-        b = pd.read_csv(run / "baseline_reproduction.csv")
+        b = pd.read_csv(run / "baseline_reproduction.csv") if scale else pd.DataFrame()
         for frame in (s, m, n, b):
             frame["scale"] = scale
             frame["tolerance"] = tolerance
@@ -111,10 +113,11 @@ def _plots(summary: pd.DataFrame, output: Path) -> None:
         fig.savefig(figures / f"E5_C4_uniqueness_sensitivity.{suffix}", dpi=300)
     plt.close(fig)
 
-    novelty = summary[summary.campaign.str.startswith("C2") | summary.campaign.str.startswith("C3")]
+    novelty = summary[summary.campaign.str.startswith("C2") | summary.campaign.str.startswith("C3")].copy()
+    novelty["plot_force_target"] = novelty["force_target"].fillna(0.0)
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), sharey=True)
     for ax, scale in zip(axes, (True, False)):
-        sns.lineplot(novelty[novelty.scale == scale], x="force_target", y="novelty", hue="tolerance", hue_order=order, style="campaign", marker="o", ax=ax)
+        sns.lineplot(novelty[novelty.scale == scale], x="plot_force_target", y="novelty", hue="tolerance", hue_order=order, style="campaign", marker="o", ax=ax)
         ax.set(title=f"C1-relative novelty, scale={scale}", xlabel="force target (eV/Å); C2 at 0", ylabel="novelty" if scale else "")
         ax.set_ylim(0, 1)
     fig.tight_layout()
@@ -138,8 +141,9 @@ def _report(summary: pd.DataFrame, baselines: pd.DataFrame) -> str:
         "",
         "## Interpretation",
         "",
-        "Scale=False preserves volume differences in the matcher. A positive scale_false_minus_true_pct means volume normalization "
-        "increased uniqueness by reducing the number of matched structures. Robustness is assessed from the six-setting curves, not a single tolerance.",
+        "Scale=False preserves volume differences in the matcher. A positive scale_false_minus_true_pct means enabling volume "
+        "normalization reduces uniqueness by increasing the number of matched structures. A negative value means normalization "
+        "increases uniqueness. Robustness is assessed from the six-setting curves, not a single tolerance.",
         "",
         "C3/C4 comparisons are descriptive populations. C4 does not request a chemical population, and its raw near-100% uniqueness "
         "is driven by 2,495 of 2,499 valid samples occupying singleton formula/atom-count groups.",

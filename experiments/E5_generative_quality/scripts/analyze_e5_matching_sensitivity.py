@@ -406,6 +406,10 @@ def _build_tasks(table: pd.DataFrame, pilot: bool) -> tuple[list[dict], list[dic
         })
 
     reference = table[table.campaign == REFERENCE_CAMPAIGN]
+    reference_groups = {
+        key: list(group.index)
+        for key, group in reference.groupby(["chem_key", "reduced_formula", "num_atoms"], sort=False, dropna=False)
+    }
     query = table[table.campaign != REFERENCE_CAMPAIGN]
     novelty_groups = list(query.groupby(NOVELTY_KEYS, sort=False, dropna=False))
     if pilot:
@@ -416,7 +420,7 @@ def _build_tasks(table: pd.DataFrame, pilot: bool) -> tuple[list[dict], list[dic
             for labels, frame in candidates:
                 values = tuple(labels if isinstance(labels, tuple) else (labels,))
                 _, _, _, chem_key, formula, atom_count = values
-                if len(reference[(reference.chem_key == chem_key) & (reference.reduced_formula == formula) & (reference.num_atoms == atom_count)]):
+                if reference_groups.get((chem_key, formula, atom_count)):
                     searchable.append((labels, frame))
             selected.append(searchable[0] if searchable else candidates[0])
         novelty_groups = selected
@@ -424,16 +428,12 @@ def _build_tasks(table: pd.DataFrame, pilot: bool) -> tuple[list[dict], list[dic
     for labels, frame in novelty_groups:
         values = tuple(labels if isinstance(labels, tuple) else (labels,))
         campaign, _sid, _target, chem_key, formula, atom_count = values
-        refs = reference[
-            (reference.chem_key == chem_key)
-            & (reference.reduced_formula == formula)
-            & (reference.num_atoms == atom_count)
-        ]
+        reference_indices = reference_groups.get((chem_key, formula, atom_count), [])
         novelty.append({
             "group_id": _group_id("novelty", values),
             "labels": values,
             "query_indices": list(frame.index),
-            "reference_indices": list(refs.index),
+            "reference_indices": reference_indices,
         })
     return uniqueness, novelty
 
@@ -444,7 +444,8 @@ def _run_tasks(tasks: list[dict], worker, shard_dir: Path, workers: int, table: 
     results = []
     for task in tasks:
         path = shard_dir / f"{task['group_id']}.csv"
-        if resume and path.exists():
+        samples_path = shard_dir / f"{task['group_id']}.samples.csv"
+        if resume and path.exists() and samples_path.exists():
             shard = pd.read_csv(path)
             if len(shard):
                 results.append(shard.iloc[0].to_dict())
@@ -577,33 +578,50 @@ def _order_diagnostic(tasks: list[dict], matching: pd.DataFrame, output: Path, w
     _atomic_write(spread, output / "order_permutation_summary.csv")
 
 
-def _summaries(matching: pd.DataFrame, novelty: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def _summaries(matching: pd.DataFrame, novelty: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     config = _load_config()
     requested = config["expected"]["campaign_valid"].copy()
-    for campaign, ids in config["expected"]["known_invalid"].items():
-        requested[campaign] += len(ids)
-    campaign = matching.groupby(["campaign", "system_id", "force_target", "scale", "tolerance"], dropna=False).agg(
+    for campaign_name, ids in config["expected"]["known_invalid"].items():
+        requested[campaign_name] += len(ids)
+    matching_columns = [
+        "valid", "distinct", "duplicates", "singleton_group", "elapsed_seconds", "pair_comparisons"
+    ]
+    novelty_agg = {
+        "queries": ("queries", "sum"), "searched": ("searched", "sum"), "matched": ("matched", "sum"),
+        "unmatched": ("unmatched", "sum"), "unsearchable": ("unsearchable", "sum"),
+        "novelty_pair_comparisons": ("pair_comparisons", "sum"),
+        "novelty_runtime_seconds": ("elapsed_seconds", "sum"),
+    }
+    campaign_matching = matching.groupby(["campaign", "force_target", "scale", "tolerance"], dropna=False).agg(
         valid=("valid", "sum"), distinct=("distinct", "sum"), duplicates=("duplicates", "sum"),
         singleton_groups=("singleton_group", "sum"), runtime_seconds=("elapsed_seconds", "sum"),
         pair_comparisons=("pair_comparisons", "sum"),
     ).reset_index()
-    campaign["requested"] = campaign["campaign"].map(requested)
-    campaign["uniqueness"] = campaign["distinct"] / campaign["valid"]
-    n = novelty.groupby(["campaign", "system_id", "scale", "tolerance"], dropna=False).agg(
-        queries=("queries", "sum"), searched=("searched", "sum"), matched=("matched", "sum"),
-        unmatched=("unmatched", "sum"), unsearchable=("unsearchable", "sum"),
-        novelty_pair_comparisons=("pair_comparisons", "sum"),
-        novelty_runtime_seconds=("elapsed_seconds", "sum"),
+    campaign_matching["requested"] = campaign_matching["campaign"].map(requested)
+    campaign_matching["uniqueness"] = campaign_matching["distinct"] / campaign_matching["valid"]
+    campaign_novelty = novelty.groupby(["campaign", "force_target", "scale", "tolerance"], dropna=False).agg(**novelty_agg).reset_index()
+    campaign = campaign_matching.merge(
+        campaign_novelty, on=["campaign", "force_target", "scale", "tolerance"], how="outer"
+    )
+    system_matching = matching.groupby(["campaign", "system_id", "force_target", "scale", "tolerance"], dropna=False).agg(
+        valid=("valid", "sum"), distinct=("distinct", "sum"), duplicates=("duplicates", "sum"),
+        singleton_groups=("singleton_group", "sum"), runtime_seconds=("elapsed_seconds", "sum"),
+        pair_comparisons=("pair_comparisons", "sum"),
     ).reset_index()
-    n["coverage"] = n["searched"] / n["queries"]
-    n["novelty"] = n["unmatched"] / n["searched"]
-    campaign = campaign.merge(n, on=["campaign", "system_id", "scale", "tolerance"], how="left")
+    system_novelty = novelty.groupby(["campaign", "system_id", "force_target", "scale", "tolerance"], dropna=False).agg(**novelty_agg).reset_index()
+    system = system_matching.merge(
+        system_novelty, on=["campaign", "system_id", "force_target", "scale", "tolerance"], how="outer"
+    )
+    for frame in (campaign, system):
+        frame["coverage"] = frame["searched"] / frame["queries"]
+        frame["novelty"] = np.where(frame["searched"] > 0, frame["unmatched"] / frame["searched"], np.nan)
+        frame["uniqueness"] = frame["distinct"] / frame["valid"]
     group_sizes = matching.groupby(["valid", "campaign", "scale", "tolerance"]).size().reset_index(name="groups")
     formula = matching.groupby(["campaign", "system_id", "reduced_formula", "num_atoms", "scale", "tolerance"]).agg(
         valid=("valid", "sum"), distinct=("distinct", "sum"), groups=("group_id", "nunique")
     ).reset_index()
     formula["uniqueness"] = formula["distinct"] / formula["valid"]
-    return campaign, group_sizes, formula
+    return campaign, system, group_sizes, formula
 
 
 def _pilot_estimate(matching: pd.DataFrame, novelty: pd.DataFrame) -> dict:
@@ -668,8 +686,9 @@ def run(args: argparse.Namespace) -> None:
     _atomic_write(novelty_samples, output / "novelty_sample_matches.csv")
     _validate_outputs(matching, novelty, sample_matches, novelty_samples)
 
-    campaign, group_sizes, formula = _summaries(matching, novelty)
+    campaign, system, group_sizes, formula = _summaries(matching, novelty)
     _atomic_write(campaign, output / "campaign_summary.csv")
+    _atomic_write(system, output / "chemical_system_summary.csv")
     _atomic_write(group_sizes, output / "group_size_strata.csv")
     _atomic_write(formula, output / "formula_atom_count_diagnostics.csv")
     if args.pilot:
